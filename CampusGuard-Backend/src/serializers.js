@@ -1,0 +1,208 @@
+const { db } = require('./db');
+const { CAMPUSES, LOCS, COLLEGE_NAME } = require('./constants');
+
+const mapStudent = (row) =>
+  row
+    ? {
+        sid: row.sid,
+        name: row.name,
+        mobile: row.mobile,
+        college: row.college_name,
+        collegeCode: row.college_code,
+        department: row.department,
+        year: row.year,
+        email: row.email || '',
+        address: row.address || '',
+        emergencyContact: row.emergency_contact || '',
+        photo: row.photo || null,
+        anonDefault: Boolean(row.anon_default),
+        liveDefault: Boolean(row.live_default),
+      }
+    : null;
+
+const mapStaffPublic = (row) => ({
+  id: row.id,
+  n: row.n,
+  r: row.r,
+  m: row.m,
+  ph: row.ph,
+  cid: row.cid,
+  sos: Boolean(row.sos),
+});
+
+const mapWing = (row) => ({
+  key: row.key_name,
+  n: row.n,
+  s: row.s,
+  ic: row.ic,
+  c: row.c,
+  to: row.route_to,
+  types: JSON.parse(row.types_json),
+  act: row.act,
+});
+
+const mapReport = (row, includePrivateReporter = true) => {
+  const isAnon = Boolean(row.anon);
+  return {
+    id: row.id,
+    mod: row.mod,
+    type: row.type,
+    text: row.text,
+    loc: row.loc,
+    status: row.status,
+    time: row.time,
+    anon: isAnon,
+    by: isAnon && !includePrivateReporter ? 'Anonymous' : row.by_name,
+    sid: isAnon && !includePrivateReporter ? 'Hidden' : row.sid,
+    mobile: isAnon && !includePrivateReporter ? '' : row.mobile,
+    photo: row.photo || null,
+    to: row.assigned_to || 'none',
+    man: Boolean(row.man),
+    escalated: Boolean(row.escalated),
+    p: row.p,
+    tag: row.tag,
+    lang: row.lang,
+    rate: row.rate || null,
+    log: JSON.parse(row.log_json || '[]'),
+    chat: JSON.parse(row.chat_json || '[]'),
+  };
+};
+
+const mapSos = (row) => ({
+  id: row.id,
+  time: row.time,
+  upd: row.upd,
+  name: row.name,
+  sid: row.sid,
+  mobile: row.mobile,
+  lat: row.lat,
+  lng: row.lng,
+  to: JSON.parse(row.to_json || '[]'),
+  status: row.status,
+});
+
+function getBootstrapPayload(auth) {
+  const wingsRows = db.prepare('SELECT * FROM wings').all();
+  const wings = Object.fromEntries(wingsRows.map((w) => [w.key_name, mapWing(w)]));
+  const staffRows = db.prepare('SELECT * FROM staff').all();
+  const staff = staffRows.map(mapStaffPublic);
+  const notifs = db.prepare('SELECT * FROM notifications ORDER BY time DESC LIMIT 40').all().map((n) => ({
+    id: n.id,
+    type: n.type,
+    title: n.title,
+    body: n.body,
+    time: n.time,
+    unread: Boolean(n.unread),
+  }));
+  const annRow = db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 1').get();
+  const ann = annRow ? { text: annRow.text, time: annRow.time } : null;
+  const annDismissed = annRow ? Boolean(annRow.dismissed) : false;
+
+  const allReportRows = db.prepare('SELECT * FROM reports ORDER BY time DESC').all();
+  const totalReportsCount = allReportRows.length;
+  const resolvedReportsCount = allReportRows.filter((r) => r.status === 'Resolved').length;
+
+  let reports = [];
+  let sos = [];
+  let contacts = [];
+  let notes = [];
+  let rules = {};
+  let booking = null;
+  let user = null;
+
+  const collegeRow = db
+    .prepare('SELECT code, name, city, enabled, services_json FROM colleges WHERE code = ?')
+    .get(auth.collegeCode || 'CAMPUS01');
+  const activeCollege = collegeRow
+    ? {
+        code: collegeRow.code,
+        name: collegeRow.name,
+        city: collegeRow.city || '',
+        enabled: Boolean(collegeRow.enabled),
+        services: JSON.parse(collegeRow.services_json || '{"student":true,"coordinator":true,"admin":true}'),
+      }
+    : { code: 'CAMPUS01', name: COLLEGE_NAME, city: 'Hyderabad, Telangana', enabled: true, services: { student: true, coordinator: true, admin: true } };
+
+  const colleges = db
+    .prepare('SELECT code, name, city, enabled, services_json FROM colleges ORDER BY code ASC')
+    .all()
+    .map((c) => ({
+      code: c.code,
+      name: c.name,
+      city: c.city || '',
+      enabled: Boolean(c.enabled),
+      services: JSON.parse(c.services_json || '{"student":true,"coordinator":true,"admin":true}'),
+    }));
+
+  if (auth.role === 'student') {
+    const stu = db.prepare('SELECT * FROM students WHERE sid = ?').get(auth.sid);
+    user = mapStudent(stu);
+    if (user) {
+      user.college = activeCollege.name;
+      user.collegeCode = activeCollege.code;
+    }
+    reports = allReportRows
+      .filter((r) => r.sid === auth.sid || r.mobile === auth.mobile || r.by_name === user?.name)
+      .map((r) => mapReport(r, true));
+    contacts = db
+      .prepare('SELECT id, name, ph, rel FROM trusted_contacts WHERE student_sid = ? ORDER BY id ASC')
+      .all(auth.sid);
+    sos = db
+      .prepare('SELECT * FROM sos_alerts WHERE sid = ? OR mobile = ? ORDER BY time DESC LIMIT 15')
+      .all(auth.sid, auth.mobile)
+      .map(mapSos);
+    const bk = db.prepare('SELECT slot FROM counselling_bookings WHERE student_sid = ?').get(auth.sid);
+    booking = bk ? bk.slot : null;
+  } else if (auth.role === 'coordinator') {
+    const me = staffRows.find((s) => s.id === auth.staffId);
+    user = me ? mapStaffPublic(me) : null;
+    reports = allReportRows
+      .filter((r) => r.assigned_to === auth.staffId)
+      .map((r) => mapReport(r, false));
+    if (me && me.sos) {
+      sos = db.prepare('SELECT * FROM sos_alerts ORDER BY time DESC LIMIT 50').all().map(mapSos);
+    }
+  } else if (auth.role === 'admin') {
+    user = { role: 'admin', collegeCode: activeCollege.code, collegeName: activeCollege.name };
+    reports = allReportRows.map((r) => mapReport(r, false));
+    sos = db.prepare('SELECT * FROM sos_alerts ORDER BY time DESC LIMIT 100').all().map(mapSos);
+    notes = db.prepare('SELECT id, to_staff as "to", time, txt FROM dispatch_notes ORDER BY idx DESC LIMIT 50').all();
+    rules = Object.fromEntries(
+      db.prepare('SELECT rule_key, staff_id FROM routing_rules').all().map((x) => [x.rule_key, x.staff_id])
+    );
+  }
+
+  return {
+    college: activeCollege,
+    colleges,
+    campuses: CAMPUSES,
+    locs: LOCS,
+    wings,
+    staff,
+    user,
+    role: auth.role,
+    staffId: auth.staffId || null,
+    stats: {
+      totalReports: totalReportsCount,
+      resolvedReports: resolvedReportsCount,
+    },
+    reports,
+    sos,
+    contacts,
+    notifications: notifs,
+    ann,
+    annDismissed,
+    notes,
+    rules,
+    booking,
+  };
+}
+
+module.exports = {
+  mapStudent,
+  mapStaffPublic,
+  mapWing,
+  mapReport,
+  mapSos,
+  getBootstrapPayload,
+};

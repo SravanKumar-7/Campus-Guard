@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.keystore
+!**/debug.keystore
+keystore.properties
+local.properties
+
+# SQLite runtime databases
+CampusGuard-Backend/data/*.db*
+
+# Android / Gradle build outputs & caches
+.gradle/
+**/.gradle/
+**/.cxx/
+**/android/build/
+**/android/app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.idea/
+*.iml

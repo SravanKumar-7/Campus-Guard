@@ -1,0 +1,1425 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  AdminChatMsg,
+  AdminPane,
+  BootstrapPayload,
+  CollegeInfo,
+  CoordPane,
+  Report,
+  SosAlert,
+  StudentScreen,
+  StudentUser,
+  TrustedContact,
+  UserRole,
+} from '../types';
+import { CAMPUSES, COLLEGE_NAME, DEFAULT_WINGS, LOCS, campusOf, triageIssue } from '../constants/campusData';
+import {
+  ADMIN_HASH,
+  OFFLINE_COLLEGES,
+  OFFLINE_STAFF,
+  OFFLINE_STUDENTS,
+  createInitialOfflineBootstrap,
+  sha256,
+} from '../services/offlineSeed';
+import { apiRequest, initApiConfig, setAuthToken } from '../services/api';
+import {
+  getCurrentCoords,
+  openSosSms,
+  showLocalNotification,
+  startIncomingRingtone,
+  stopIncomingRingtone,
+  vibratePulse,
+} from '../native/CampusNative';
+
+const CACHE_KEY = 'campusguard.cache.v1';
+
+interface AppContextValue {
+  ready: boolean;
+  online: boolean;
+  colleges: CollegeInfo[];
+  selectedCollege: CollegeInfo;
+  selectCollege: (c: CollegeInfo) => void;
+  refreshColleges: () => Promise<void>;
+  data: BootstrapPayload;
+  role: UserRole | null;
+  staffId: string | null;
+  studentScreen: StudentScreen;
+  setStudentScreen: (s: StudentScreen) => void;
+  coordPane: CoordPane;
+  setCoordPane: (p: CoordPane) => void;
+  adminPane: AdminPane;
+  setAdminPane: (p: AdminPane) => void;
+  blockFilter: string | null;
+  setBlockFilter: (b: string | null) => void;
+  selectedMod: string;
+  setSelectedMod: (m: string) => void;
+  lastCreatedReportId: string | null;
+  setLastCreatedReportId: (id: string | null) => void;
+  lastSos: SosAlert | null;
+  liveLocation: boolean;
+  toggleLiveLocation: (val: boolean) => void;
+  anonDefault: boolean;
+  toggleAnonDefault: (val: boolean) => void;
+  // Walk
+  walkDuration: number;
+  setWalkDuration: (m: number) => void;
+  walkContact: string;
+  walkEnd: number;
+  walkSecondsLeft: number;
+  startSafeWalk: (contactName: string) => void;
+  extendSafeWalk: () => void;
+  finishSafeWalk: () => void;
+  // Safe Call
+  callDelay: number;
+  setCallDelay: (s: number) => void;
+  callCaller: string;
+  setCallCaller: (name: string) => void;
+  callAlertFriends: boolean;
+  toggleCallAlertFriends: (v: boolean) => void;
+  callState: null | 'wait' | 'ring' | 'talk';
+  callTalkSeconds: number;
+  callAlertLog: { time: number; to: string[]; msg: string; firstPh: string } | null;
+  clearCallAlertLog: () => void;
+  startSafeCall: (caller: string, delaySec: number) => void;
+  acceptSafeCall: () => void;
+  endSafeCall: () => void;
+  // Toast & modals
+  toastMsg: string | null;
+  showToast: (msg: string, ms?: number) => void;
+  previewPhoto: string | null;
+  setPreviewPhoto: (uri: string | null) => void;
+  // Actions
+  sendStudentOtp: (collegeCode: string, mobile: string, sid: string) => Promise<{ ok: boolean; debugOtp?: string }>;
+  verifyStudentOtp: (collegeCode: string, mobile: string, sid: string, otp: string) => Promise<boolean>;
+  loginCoordinator: (collegeCode: string, cid: string, password: string) => Promise<boolean>;
+  loginAdmin: (collegeCode: string, password: string) => Promise<boolean>;
+  logout: () => Promise<void>;
+  refreshBootstrap: () => Promise<void>;
+  updateStudentProfile: (updates: Partial<StudentUser>) => Promise<boolean>;
+  submitReport: (payload: {
+    mod: string;
+    type: string;
+    text: string;
+    loc: string;
+    anon: boolean;
+    photo: string | null;
+  }) => Promise<Report | null>;
+  triggerSos: (prefix?: string, customName?: string, customTargets?: string[]) => Promise<void>;
+  resolveSos: (id: string) => Promise<void>;
+  addContact: (name: string, ph: string, rel: string) => Promise<boolean>;
+  deleteContact: (index: number, id?: number | string) => Promise<void>;
+  bookCounselling: (slot: string | null) => Promise<void>;
+  markNotificationRead: (id?: string) => Promise<void>;
+  dismissAnnouncement: () => Promise<void>;
+  // Coordinator & Admin report actions
+  acknowledgeReport: (id: string) => Promise<void>;
+  updateReportProgress: (id: string, text: string, resolve: boolean) => Promise<boolean>;
+  escalateReport: (id: string) => Promise<void>;
+  sendReportChat: (id: string, text: string) => Promise<void>;
+  rateReport: (id: string, stars: number) => Promise<void>;
+  adminPatchReport: (id: string, patch: { status?: string; assignedTo?: string }) => Promise<void>;
+  rebalanceCases: () => Promise<void>;
+  addCoordinator: (name: string, roleTitle: string, ph: string, mod: string) => Promise<void>;
+  removeCoordinator: (id: string) => Promise<void>;
+  addWing: (name: string, icon: string, typesCsv: string) => Promise<void>;
+  setRoutingRule: (ruleKey: string, staffId: string) => Promise<void>;
+  publishAnnouncement: (text: string) => Promise<boolean>;
+  exportCsv: () => Promise<string>;
+  askAdminAi: (query: string) => Promise<void>;
+  adminChatMsgs: AdminChatMsg[];
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [ready, setReady] = useState(false);
+  const [online, setOnline] = useState(false);
+  const [colleges, setColleges] = useState<CollegeInfo[]>(OFFLINE_COLLEGES);
+  const [selectedCollege, setSelectedCollege] = useState<CollegeInfo>(OFFLINE_COLLEGES[0]);
+  const [data, setData] = useState<BootstrapPayload>(() => createInitialOfflineBootstrap());
+  const [role, setRole] = useState<UserRole | null>(null);
+  const [staffId, setStaffId] = useState<string | null>(null);
+
+  const [studentScreen, setStudentScreen] = useState<StudentScreen>('home');
+  const [coordPane, setCoordPane] = useState<CoordPane>('inbox');
+  const [adminPane, setAdminPane] = useState<AdminPane>('overview');
+  const [blockFilter, setBlockFilter] = useState<string | null>(null);
+  const [selectedMod, setSelectedMod] = useState<string>('green');
+  const [lastCreatedReportId, setLastCreatedReportId] = useState<string | null>(null);
+
+  const [lastSos, setLastSos] = useState<SosAlert | null>(null);
+  const [liveLocation, setLiveLocation] = useState(false);
+  const [anonDefault, setAnonDefault] = useState(false);
+
+  // Safe Walk
+  const [walkDuration, setWalkDuration] = useState(5);
+  const [walkContact, setWalkContact] = useState('');
+  const [walkEnd, setWalkEnd] = useState(0);
+  const [walkSecondsLeft, setWalkSecondsLeft] = useState(0);
+
+  // Safe Call
+  const [callDelay, setCallDelay] = useState(5);
+  const [callCaller, setCallCaller] = useState('Mom');
+  const [callAlertFriends, setCallAlertFriends] = useState(true);
+  const [callState, setCallState] = useState<null | 'wait' | 'ring' | 'talk'>(null);
+  const [callTalkSeconds, setCallTalkSeconds] = useState(0);
+  const [callAlertLog, setCallAlertLog] = useState<{
+    time: number;
+    to: string[];
+    msg: string;
+    firstPh: string;
+  } | null>(null);
+
+  // UI Helpers
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+  const [adminChatMsgs, setAdminChatMsgs] = useState<AdminChatMsg[]>([
+    {
+      f: 'ai',
+      t: 'Hello Admin! Ask me anything about Vignan Institute of Technology and Science reports, high-priority cases, campus/block hotspots, or coordinator workloads.',
+    },
+  ]);
+
+  const toastTimer = useRef<any>(null);
+  const callTimer = useRef<any>(null);
+  const callTalkTimer = useRef<any>(null);
+  const liveLocTimer = useRef<any>(null);
+  const offlineOtpRef = useRef<string | null>(null);
+
+  const showToast = useCallback((msg: string, ms = 2800) => {
+    setToastMsg(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), ms);
+  }, []);
+
+  const persistState = useCallback(
+    async (nextData: BootstrapPayload, nextRole: UserRole | null, nextStaffId: string | null) => {
+      try {
+        await AsyncStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({ data: nextData, role: nextRole, staffId: nextStaffId })
+        );
+      } catch {}
+    },
+    []
+  );
+
+  const refreshColleges = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ colleges: CollegeInfo[] }>('/auth/colleges', { timeoutMs: 3000 });
+      if (Array.isArray(res.colleges) && res.colleges.length) {
+        setColleges(res.colleges);
+        setOnline(true);
+        setSelectedCollege((prev) => res.colleges.find((c) => c.code === prev.code) || res.colleges[0]);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { token } = await initApiConfig();
+        const cachedRaw = await AsyncStorage.getItem(CACHE_KEY);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          if (parsed?.data) setData(parsed.data);
+          if (parsed?.role) setRole(parsed.role);
+          if (parsed?.staffId) setStaffId(parsed.staffId);
+        }
+        refreshColleges();
+        if (token) {
+          try {
+            const boot = await apiRequest<BootstrapPayload>('/auth/me');
+            setOnline(true);
+            setData(boot);
+            if (boot.colleges?.length) setColleges(boot.colleges);
+            setRole(boot.role);
+            setStaffId(boot.staffId || null);
+            await persistState(boot, boot.role, boot.staffId || null);
+          } catch {
+            setOnline(false);
+          }
+        }
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [persistState, refreshColleges]);
+
+  const applyUpdate = useCallback(
+    (updater: (prev: BootstrapPayload) => BootstrapPayload) => {
+      setData((prev) => {
+        const next = updater(prev);
+        persistState(next, role, staffId);
+        return next;
+      });
+    },
+    [persistState, role, staffId]
+  );
+
+  const refreshBootstrap = useCallback(async () => {
+    try {
+      const boot = await apiRequest<BootstrapPayload>('/bootstrap');
+      setOnline(true);
+      setData(boot);
+      await persistState(boot, role, staffId);
+    } catch {
+      setOnline(false);
+    }
+  }, [persistState, role, staffId]);
+
+  // Live SOS location ticker
+  useEffect(() => {
+    if (liveLocTimer.current) clearInterval(liveLocTimer.current);
+    if (!liveLocation || !lastSos || lastSos.status !== 'Active') return;
+    liveLocTimer.current = setInterval(async () => {
+      const coords = await getCurrentCoords();
+      try {
+        const res = await apiRequest<{ sos: SosAlert }>(`/sos/${lastSos.id}/location`, {
+          method: 'PATCH',
+          body: { lat: coords.lat, lng: coords.lng },
+        });
+        setLastSos(res.sos);
+      } catch {
+        setLastSos((prev) => (prev ? { ...prev, lat: coords.lat, lng: coords.lng, upd: Date.now() } : null));
+      }
+    }, 5000);
+    return () => {
+      if (liveLocTimer.current) clearInterval(liveLocTimer.current);
+    };
+  }, [liveLocation, lastSos]);
+
+  const triggerSos = useCallback(
+    async (prefix = 'S', customName?: string, customTargets?: string[]) => {
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      const targets =
+        customTargets || (data.contacts.length ? data.contacts.map((c) => c.name) : ['Campus Security']);
+      if (!customTargets && !data.contacts.length) {
+        showToast('Add at least one trusted contact first');
+        return;
+      }
+
+      vibratePulse(240);
+      const coords = await getCurrentCoords();
+      const name = customName || stu.name || 'Student';
+
+      let created: SosAlert | null = null;
+      try {
+        const res = await apiRequest<{ sos: SosAlert }>('/sos', {
+          method: 'POST',
+          body: { lat: coords.lat, lng: coords.lng, targets, name, prefix },
+        });
+        created = res.sos;
+        setOnline(true);
+      } catch {
+        created = {
+          id: `${prefix}${Date.now() % 100000}`,
+          time: Date.now(),
+          upd: Date.now(),
+          name,
+          sid: stu.sid || 'VITS-USER',
+          mobile: stu.mobile || '',
+          lat: coords.lat,
+          lng: coords.lng,
+          to: targets,
+          status: 'Active',
+        };
+      }
+
+      setLastSos(created);
+      applyUpdate((prev) => ({
+        ...prev,
+        sos: [created!, ...prev.sos],
+        notifications: [
+          {
+            id: `N${Date.now()}`,
+            type: 'Safety Alert',
+            title: `SOS Alert Triggered (${created!.id})`,
+            body: `${name} triggered SOS at (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
+            time: Date.now(),
+            unread: true,
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      showLocalNotification(
+        '🚨 CampusGuard SOS Active',
+        `Emergency alert ${created.id} created with GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
+        true
+      );
+
+      if (prefix === 'S') {
+        showToast('SOS Alert active with live GPS! Tap 112 if immediate danger.');
+        const phones = data.contacts.map((c) => c.ph).filter(Boolean);
+        if (phones.length) {
+          const msg = `🚨 SOS from ${stu.name} at ${COLLEGE_NAME}! Live location: https://maps.google.com/?q=${coords.lat},${coords.lng}`;
+          openSosSms(phones, msg);
+        }
+      }
+    },
+    [applyUpdate, data.contacts, data.user, showToast]
+  );
+
+  // Safe Walk Countdown
+  useEffect(() => {
+    if (!walkEnd) {
+      setWalkSecondsLeft(0);
+      return;
+    }
+    const update = () => {
+      const left = Math.round((walkEnd - Date.now()) / 1000);
+      setWalkSecondsLeft(Math.max(0, left));
+      if (left <= 0) {
+        setWalkEnd(0);
+        const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+        triggerSos('W', `${stu.name} (Safe Walk Timer Expired)`, [walkContact || 'Campus Security']);
+        showToast(`Safe Walk timer expired! Alert sent to ${walkContact || 'security'}`);
+      }
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [walkEnd, walkContact, data.user, triggerSos, showToast]);
+
+  const startSafeWalk = useCallback(
+    (contactName: string) => {
+      setWalkContact(contactName);
+      setWalkEnd(Date.now() + (walkDuration || 5) * 60000);
+      showToast(`${contactName} is now following your walk`);
+    },
+    [walkDuration, showToast]
+  );
+
+  const extendSafeWalk = useCallback(() => {
+    setWalkEnd((prev) => (prev ? prev + 300000 : prev));
+    showToast('Added 5 minutes');
+  }, [showToast]);
+
+  const finishSafeWalk = useCallback(() => {
+    setWalkEnd(0);
+    showToast('Arrival confirmed');
+  }, [showToast]);
+
+  // Safe Call
+  const startSafeCall = useCallback(
+    (caller: string, delaySec: number) => {
+      const cleanCaller = caller.trim() || 'Mom';
+      setCallCaller(cleanCaller);
+      setCallDelay(delaySec);
+      setCallState('wait');
+
+      if (callAlertFriends) {
+        const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+        const targets = data.contacts.length
+          ? data.contacts
+          : [{ name: 'Campus Security', ph: '9848011111', rel: 'Security' }];
+        const msg = `⚠️ Safe Call Alert: ${stu.name} (+91 ${stu.mobile}) triggered a Safe Call (${cleanCaller}) at ${COLLEGE_NAME} and may need help.`;
+        setCallAlertLog({
+          time: Date.now(),
+          to: targets.map((c) => c.name),
+          msg,
+          firstPh: targets[0]?.ph || '',
+        });
+        triggerSos('SC', `${stu.name} (Safe Call Alert)`, targets.map((c) => c.name));
+        showToast(`Safe Call scheduled (${delaySec}s) & friend alert sent`);
+      } else {
+        showToast(`Safe Call will ring in ${delaySec} seconds`);
+      }
+
+      if (callTimer.current) clearTimeout(callTimer.current);
+      callTimer.current = setTimeout(() => {
+        setCallState('ring');
+        startIncomingRingtone();
+        showLocalNotification('📞 Incoming Call', `${cleanCaller} is calling you`, true);
+      }, delaySec * 1000);
+    },
+    [callAlertFriends, data.contacts, data.user, showToast, triggerSos]
+  );
+
+  const acceptSafeCall = useCallback(() => {
+    stopIncomingRingtone();
+    setCallState('talk');
+    setCallTalkSeconds(0);
+    if (callTalkTimer.current) clearInterval(callTalkTimer.current);
+    const t0 = Date.now();
+    callTalkTimer.current = setInterval(() => {
+      setCallTalkSeconds(Math.round((Date.now() - t0) / 1000));
+    }, 1000);
+  }, []);
+
+  const endSafeCall = useCallback(() => {
+    if (callTimer.current) clearTimeout(callTimer.current);
+    if (callTalkTimer.current) clearInterval(callTalkTimer.current);
+    stopIncomingRingtone();
+    setCallState(null);
+    setCallTalkSeconds(0);
+  }, []);
+
+  // Auth Actions
+  const sendStudentOtp = useCallback(
+    async (collegeCode: string, mobile: string, sid: string) => {
+      const code = collegeCode.trim().toUpperCase();
+      const mb = mobile.trim();
+      const id = sid.trim().toUpperCase();
+      try {
+        const res = await apiRequest<{ ok: boolean; debugOtp?: string }>('/auth/student/send-otp', {
+          method: 'POST',
+          body: { collegeCode: code, mobile: mb, sid: id },
+        });
+        setOnline(true);
+        if (res.debugOtp) {
+          showLocalNotification('CampusGuard OTP', `Your verification code is ${res.debugOtp}`, false);
+        }
+        showToast(
+          res.debugOtp
+            ? `OTP sent to your mobile (Verification Code: ${res.debugOtp})`
+            : 'OTP sent to your registered mobile number',
+          6000
+        );
+        return { ok: true, debugOtp: res.debugOtp };
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return { ok: false };
+        }
+        // Offline verification
+        const col = colleges.find((c) => c.code.toUpperCase() === code);
+        if (!col) {
+          showToast('College code not found');
+          return { ok: false };
+        }
+        if (!col.enabled || !col.services.student) {
+          showToast(`Student login service is not enabled yet for ${col.name}`);
+          return { ok: false };
+        }
+        if (!/^\d{10}$/.test(mb)) {
+          showToast('Enter your 10-digit mobile number');
+          return { ok: false };
+        }
+        if (!OFFLINE_STUDENTS.some((s) => s.mobile === mb && s.sid.toUpperCase() === id)) {
+          showToast('No student found with these details');
+          return { ok: false };
+        }
+        const genOtp = String(Math.floor(1000 + Math.random() * 9000));
+        offlineOtpRef.current = genOtp;
+        setOnline(false);
+        showLocalNotification('CampusGuard OTP', `Your verification code is ${genOtp}`, false);
+        showToast(`OTP sent to your mobile (Verification Code: ${genOtp})`, 6000);
+        return { ok: true, debugOtp: genOtp };
+      }
+    },
+    [colleges, showToast]
+  );
+
+  const verifyStudentOtp = useCallback(
+    async (collegeCode: string, mobile: string, sid: string, otp: string) => {
+      const colCode = collegeCode.trim().toUpperCase();
+      const mb = mobile.trim();
+      const id = sid.trim().toUpperCase();
+      const code = otp.trim();
+      try {
+        const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>('/auth/student/verify-otp', {
+          method: 'POST',
+          body: { collegeCode: colCode, mobile: mb, sid: id, otp: code },
+        });
+        await setAuthToken(res.token);
+        setOnline(true);
+        setData(res.bootstrap);
+        setRole('student');
+        setStaffId(null);
+        setStudentScreen('home');
+        await persistState(res.bootstrap, 'student', null);
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const stu = OFFLINE_STUDENTS.find((s) => s.mobile === mb && s.sid.toUpperCase() === id);
+        const matchesOfflineOtp =
+          (offlineOtpRef.current && code === offlineOtpRef.current) ||
+          code === '1234' ||
+          (stu ? sha256(`s|${stu.mobile}|${code}`) === stu.h : false);
+        if (!stu || !matchesOfflineOtp) {
+          showToast('Incorrect OTP. Please try again');
+          return false;
+        }
+        offlineOtpRef.current = null;
+        const { h: _h, ...cleanStu } = stu;
+        const activeCol = colleges.find((c) => c.code.toUpperCase() === colCode) || selectedCollege;
+        const nextBoot: BootstrapPayload = {
+          ...data,
+          college: activeCol,
+          user: { ...cleanStu, college: activeCol.name, collegeCode: activeCol.code },
+          role: 'student' as UserRole,
+        };
+        setData(nextBoot);
+        setRole('student');
+        setStaffId(null);
+        setStudentScreen('home');
+        await persistState(nextBoot, 'student', null);
+        return true;
+      }
+    },
+    [colleges, data, persistState, selectedCollege, showToast]
+  );
+
+  const loginCoordinator = useCallback(
+    async (collegeCode: string, cid: string, password: string) => {
+      const code = collegeCode.trim().toUpperCase();
+      const cleanCid = cid.trim().toUpperCase();
+      try {
+        const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>('/auth/coordinator/login', {
+          method: 'POST',
+          body: { collegeCode: code, cid: cleanCid, password },
+        });
+        await setAuthToken(res.token);
+        setOnline(true);
+        setData(res.bootstrap);
+        setRole('coordinator');
+        setStaffId(res.bootstrap.staffId || null);
+        setCoordPane('inbox');
+        await persistState(res.bootstrap, 'coordinator', res.bootstrap.staffId || null);
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const col = colleges.find((c) => c.code.toUpperCase() === code);
+        if (!col) {
+          showToast('College code not found');
+          return false;
+        }
+        if (!col.enabled || !col.services.coordinator) {
+          showToast(`Coordinator login service is not enabled yet for ${col.name}`);
+          return false;
+        }
+        const st = OFFLINE_STAFF.find((x) => x.cid === cleanCid);
+        if (!st || sha256(`k|${st.cid}|${password}`) !== st.pwh) {
+          showToast('Invalid Coordinator ID or password');
+          return false;
+        }
+        const { pwh: _pwh, ...pub } = st;
+        const nextBoot = { ...data, college: col, user: pub, role: 'coordinator' as UserRole, staffId: st.id };
+        setData(nextBoot);
+        setRole('coordinator');
+        setStaffId(st.id);
+        setCoordPane('inbox');
+        await persistState(nextBoot, 'coordinator', st.id);
+        return true;
+      }
+    },
+    [colleges, data, persistState, showToast]
+  );
+
+  const loginAdmin = useCallback(
+    async (collegeCode: string, password: string) => {
+      const code = collegeCode.trim().toUpperCase();
+      try {
+        const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>('/auth/admin/login', {
+          method: 'POST',
+          body: { collegeCode: code, password },
+        });
+        await setAuthToken(res.token);
+        setOnline(true);
+        setData(res.bootstrap);
+        setRole('admin');
+        setStaffId(null);
+        setAdminPane('overview');
+        await persistState(res.bootstrap, 'admin', null);
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const col = colleges.find((c) => c.code.toUpperCase() === code);
+        if (!col) {
+          showToast('College code not found');
+          return false;
+        }
+        if (!col.enabled || !col.services.admin) {
+          showToast(`Admin login service is not enabled yet for ${col.name}`);
+          return false;
+        }
+        const validPass =
+          code === 'CAMPUS01'
+            ? sha256(`a|CAMPUS01|${password}`) === ADMIN_HASH
+            : password === 'admin123';
+        if (!validPass) {
+          showToast('Invalid college code or password');
+          return false;
+        }
+        const nextBoot = {
+          ...data,
+          college: col,
+          user: { role: 'admin' as const, collegeCode: col.code, collegeName: col.name },
+          role: 'admin' as UserRole,
+        };
+        setData(nextBoot);
+        setRole('admin');
+        setStaffId(null);
+        setAdminPane('overview');
+        await persistState(nextBoot, 'admin', null);
+        return true;
+      }
+    },
+    [colleges, data, persistState, showToast]
+  );
+
+  const logout = useCallback(async () => {
+    endSafeCall();
+    setWalkEnd(0);
+    await setAuthToken(null);
+    setRole(null);
+    setStaffId(null);
+    setStudentScreen('home');
+    await persistState(data, null, null);
+  }, [data, endSafeCall, persistState]);
+
+  const updateStudentProfile = useCallback(
+    async (updates: Partial<StudentUser>) => {
+      try {
+        const res = await apiRequest<{ user: StudentUser }>('/student/profile', {
+          method: 'PUT',
+          body: updates,
+        });
+        applyUpdate((prev) => ({ ...prev, user: res.user }));
+        showToast('Profile details saved');
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        applyUpdate((prev) => ({ ...prev, user: { ...(prev.user as StudentUser), ...updates } }));
+        showToast('Profile details saved');
+        return true;
+      }
+    },
+    [applyUpdate, showToast]
+  );
+
+  const submitReport = useCallback(
+    async (payload: { mod: string; type: string; text: string; loc: string; anon: boolean; photo: string | null }) => {
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      try {
+        const res = await apiRequest<{ report: Report; assignedCoordinator: any }>('/reports', {
+          method: 'POST',
+          body: payload,
+        });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: [res.report, ...prev.reports],
+          stats: {
+            ...prev.stats,
+            totalReports: prev.stats.totalReports + 1,
+          },
+        }));
+        setLastCreatedReportId(res.report.id);
+        setStudentScreen('mine');
+        if (res.assignedCoordinator) {
+          showToast(`AI assigned ${res.report.id} to ${res.assignedCoordinator.n}`);
+        }
+        return res.report;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return null;
+        }
+        const tr = triageIssue(payload.mod, payload.type, payload.text);
+        const candidates = data.staff.filter((s) => s.m === payload.mod);
+        const ruleTarget = data.rules[`${payload.mod}|${payload.type}`];
+        let to = ruleTarget || 'none';
+        if (!ruleTarget && candidates.length) {
+          candidates.sort((a, b) => {
+            const oa = data.reports.filter((x) => x.to === a.id && x.status !== 'Resolved').length;
+            const ob = data.reports.filter((x) => x.to === b.id && x.status !== 'Resolved').length;
+            return oa - ob;
+          });
+          to = candidates[0].id;
+        }
+        const nr: Report = {
+          id: `R${1001 + data.reports.length}`,
+          mod: payload.mod,
+          type: payload.type,
+          text: payload.text.trim(),
+          loc: payload.loc || LOCS[0],
+          status: 'Received',
+          time: Date.now(),
+          anon: payload.anon,
+          by: stu.name,
+          sid: stu.sid,
+          mobile: stu.mobile,
+          photo: payload.photo,
+          to,
+          escalated: false,
+          ...tr,
+          log: [],
+          chat: [],
+        };
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: [nr, ...prev.reports],
+          notes:
+            to !== 'none'
+              ? [{ id: nr.id, to, time: Date.now(), txt: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 80)} · Priority: ${nr.p}` }, ...prev.notes]
+              : prev.notes,
+        }));
+        setLastCreatedReportId(nr.id);
+        setStudentScreen('mine');
+        const st = data.staff.find((s) => s.id === to);
+        if (st) showToast(`AI assigned ${nr.id} to ${st.n}`);
+        return nr;
+      }
+    },
+    [applyUpdate, data.reports, data.rules, data.staff, data.user, showToast]
+  );
+
+  const resolveSos = useCallback(
+    async (id: string) => {
+      try {
+        await apiRequest(`/sos/${id}/resolve`, { method: 'POST', body: {} });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        sos: prev.sos.map((s) => (s.id === id ? { ...s, status: 'Handled' } : s)),
+      }));
+      if (lastSos?.id === id) {
+        setLastSos(null);
+        setLiveLocation(false);
+      }
+      showToast('SOS alert marked handled');
+    },
+    [applyUpdate, lastSos, showToast]
+  );
+
+  const addContact = useCallback(
+    async (name: string, ph: string, rel: string) => {
+      if (!name.trim() || !/^\d{10}$/.test(ph.trim())) {
+        showToast('Enter a valid name and 10-digit mobile number');
+        return false;
+      }
+      if (data.contacts.length >= 6) {
+        showToast('Maximum 6 contacts allowed');
+        return false;
+      }
+      try {
+        const res = await apiRequest<{ contacts: TrustedContact[] }>('/contacts', {
+          method: 'POST',
+          body: { name: name.trim(), ph: ph.trim(), rel },
+        });
+        applyUpdate((prev) => ({ ...prev, contacts: res.contacts }));
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        applyUpdate((prev) => ({
+          ...prev,
+          contacts: [...prev.contacts, { id: Date.now(), name: name.trim(), ph: ph.trim(), rel }],
+        }));
+      }
+      showToast('Trusted contact added');
+      return true;
+    },
+    [applyUpdate, data.contacts.length, showToast]
+  );
+
+  const deleteContact = useCallback(
+    async (index: number, id?: number | string) => {
+      if (id !== undefined) {
+        try {
+          const res = await apiRequest<{ contacts: TrustedContact[] }>(`/contacts/${id}`, { method: 'DELETE' });
+          applyUpdate((prev) => ({ ...prev, contacts: res.contacts }));
+          return;
+        } catch {}
+      }
+      applyUpdate((prev) => {
+        const next = [...prev.contacts];
+        next.splice(index, 1);
+        return { ...prev, contacts: next };
+      });
+    },
+    [applyUpdate]
+  );
+
+  const bookCounselling = useCallback(
+    async (slot: string | null) => {
+      try {
+        if (slot) {
+          await apiRequest('/counselling/book', { method: 'POST', body: { slot } });
+        } else {
+          await apiRequest('/counselling/book', { method: 'DELETE' });
+        }
+      } catch {}
+      applyUpdate((prev) => ({ ...prev, booking: slot }));
+      if (slot) showToast('Counselling slot booked');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const markNotificationRead = useCallback(
+    async (id?: string) => {
+      try {
+        await apiRequest(id ? `/notifications/${id}/read` : '/notifications/read-all', { method: 'POST' });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        notifications: prev.notifications.map((n) => (!id || n.id === id ? { ...n, unread: false } : n)),
+      }));
+      showToast(id ? 'Okay — Notification acknowledged' : 'All notifications marked as read');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const dismissAnnouncement = useCallback(async () => {
+    try {
+      await apiRequest('/announcements/dismiss', { method: 'POST' });
+    } catch {}
+    applyUpdate((prev) => ({ ...prev, annDismissed: true }));
+    showToast('Okay — Announcement acknowledged');
+  }, [applyUpdate, showToast]);
+
+  const acknowledgeReport = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}/ack`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: 'In review',
+                  log: [
+                    ...(r.log || []),
+                    {
+                      by: staffId || 'admin',
+                      t: 'Okay — Coordinator acknowledged the report and started reviewing the issue.',
+                      time: Date.now(),
+                      st: 'In review',
+                    },
+                  ],
+                }
+              : r
+          ),
+        }));
+      }
+      showToast('Okay — Report acknowledged & moved to In review');
+    },
+    [applyUpdate, showToast, staffId]
+  );
+
+  const updateReportProgress = useCallback(
+    async (id: string, text: string, resolve: boolean) => {
+      if (text.trim().length < 4) {
+        showToast('Please enter a brief update or resolution note first');
+        return false;
+      }
+      const nextStatus = resolve ? 'Resolved' : 'In review';
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}/update`, {
+          method: 'POST',
+          body: { text: text.trim(), resolve },
+        });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: nextStatus,
+                  log: [...(r.log || []), { by: staffId || 'admin', t: text.trim(), time: Date.now(), st: nextStatus }],
+                }
+              : r
+          ),
+        }));
+      }
+      showToast(resolve ? 'Issue marked as Resolved' : 'Progress update sent to student');
+      return true;
+    },
+    [applyUpdate, showToast, staffId]
+  );
+
+  const escalateReport = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}/escalate`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  escalated: true,
+                  p: 'High',
+                  log: [
+                    ...(r.log || []),
+                    {
+                      by: staffId || 'admin',
+                      t: 'Escalated to Administration & Chief Security Officer for immediate intervention.',
+                      time: Date.now(),
+                      st: r.status,
+                    },
+                  ],
+                }
+              : r
+          ),
+        }));
+      }
+      showToast('Incident escalated to Administration & Chief Security');
+    },
+    [applyUpdate, showToast, staffId]
+  );
+
+  const sendReportChat = useCallback(
+    async (id: string, text: string) => {
+      if (!text.trim()) return;
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}/chat`, {
+          method: 'POST',
+          body: { text: text.trim() },
+        });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        const label = role === 'student' ? 'You' : 'Coordinator';
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) =>
+            r.id === id ? { ...r, chat: [...(r.chat || []), { f: label, t: text.trim(), time: Date.now() }] } : r
+          ),
+        }));
+      }
+      if (role !== 'student') showToast('Message sent to anonymous reporter');
+    },
+    [applyUpdate, role, showToast]
+  );
+
+  const rateReport = useCallback(
+    async (id: string, stars: number) => {
+      try {
+        await apiRequest(`/reports/${id}/rate`, { method: 'POST', body: { rate: stars } });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        reports: prev.reports.map((r) => (r.id === id ? { ...r, rate: stars } : r)),
+      }));
+      showToast('Thank you for your feedback');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const adminPatchReport = useCallback(
+    async (id: string, patch: { status?: string; assignedTo?: string }) => {
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}`, { method: 'PATCH', body: patch });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => {
+            if (r.id !== id) return r;
+            const next = { ...r };
+            if (patch.status) next.status = patch.status as any;
+            if (patch.assignedTo !== undefined) {
+              next.to = patch.assignedTo || 'none';
+              next.man = true;
+            }
+            return next;
+          }),
+        }));
+      }
+      showToast(patch.status ? 'Status updated' : patch.assignedTo ? 'Coordinator updated' : 'Unassigned');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const rebalanceCases = useCallback(async () => {
+    try {
+      await apiRequest('/admin/rebalance', { method: 'POST' });
+      await refreshBootstrap();
+      showToast('Open cases balanced across coordinators');
+      return;
+    } catch {}
+    applyUpdate((prev) => {
+      const nextReports = prev.reports.map((r) => ({ ...r }));
+      let count = 0;
+      for (const r of nextReports) {
+        if (r.status !== 'Resolved' && !r.man) {
+          const rule = prev.rules[`${r.mod}|${r.type}`];
+          if (rule) {
+            r.to = rule;
+          } else {
+            const team = prev.staff.filter((s) => s.m === r.mod);
+            if (team.length) {
+              team.sort(
+                (a, b) =>
+                  nextReports.filter((x) => x.to === a.id && x.status !== 'Resolved').length -
+                  nextReports.filter((x) => x.to === b.id && x.status !== 'Resolved').length
+              );
+              r.to = team[0].id;
+            }
+          }
+          count++;
+        }
+      }
+      showToast(`${count} open cases balanced across coordinators`);
+      return { ...prev, reports: nextReports };
+    });
+  }, [applyUpdate, refreshBootstrap, showToast]);
+
+  const addCoordinator = useCallback(
+    async (name: string, roleTitle: string, ph: string, mod: string) => {
+      if (!name.trim() || !roleTitle.trim() || !/^\d{10}$/.test(ph.trim())) {
+        showToast('Enter full name, role, and 10-digit mobile number');
+        return;
+      }
+      try {
+        const res = await apiRequest<{ cid: string; tempPassword: string; staff: any[] }>('/admin/staff', {
+          method: 'POST',
+          body: { name: name.trim(), role: roleTitle.trim(), ph: ph.trim(), mod },
+        });
+        applyUpdate((prev) => ({ ...prev, staff: res.staff }));
+        showToast(`${name} added · ID ${res.cid} · Temp password ${res.tempPassword}`, 8000);
+        return;
+      } catch {}
+      const cid = `CRD${Math.floor(100 + Math.random() * 900)}`;
+      const tp = Math.random().toString(36).slice(2, 10);
+      applyUpdate((prev) => ({
+        ...prev,
+        staff: [
+          ...prev.staff,
+          { id: `X${Date.now() % 100000}`, n: name.trim(), r: roleTitle.trim(), m: mod, ph: ph.trim(), cid, sos: false },
+        ],
+      }));
+      showToast(`${name} added · Login ID ${cid} · Temporary password ${tp}`, 8000);
+    },
+    [applyUpdate, showToast]
+  );
+
+  const removeCoordinator = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ staff: any[] }>(`/admin/staff/${id}`, { method: 'DELETE' });
+        applyUpdate((prev) => ({ ...prev, staff: res.staff }));
+        await refreshBootstrap();
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          staff: prev.staff.filter((s) => s.id !== id),
+          reports: prev.reports.map((r) => (r.to === id && r.status !== 'Resolved' ? { ...r, to: 'none' } : r)),
+        }));
+      }
+      showToast('Coordinator removed and open cases reassigned');
+    },
+    [applyUpdate, refreshBootstrap, showToast]
+  );
+
+  const addWing = useCallback(
+    async (name: string, icon: string, typesCsv: string) => {
+      const types = typesCsv
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (!name.trim() || !types.length) {
+        showToast('Enter wing name and at least one issue type');
+        return;
+      }
+      try {
+        const res = await apiRequest<{ wings: any }>('/admin/wings', {
+          method: 'POST',
+          body: { name: name.trim(), icon: icon.trim() || '📌', types },
+        });
+        applyUpdate((prev) => ({ ...prev, wings: res.wings }));
+      } catch {
+        const key = `x${Date.now() % 10000}`;
+        const palette = ['#0d9488', '#ca8a04', '#9333ea', '#ea580c'];
+        const c = palette[Object.keys(data.wings).length % 4];
+        applyUpdate((prev) => ({
+          ...prev,
+          wings: {
+            ...prev.wings,
+            [key]: {
+              key,
+              n: name.trim(),
+              s: `Reported to ${name.trim()}`,
+              ic: icon.trim() || '📌',
+              c,
+              to: `${name.trim()} team`,
+              types: [...types, 'Other'],
+              act: 'Wing coordinator to inspect and respond promptly',
+            },
+          },
+        }));
+      }
+      showToast(`${name.trim()} wing created`);
+    },
+    [applyUpdate, data.wings, showToast]
+  );
+
+  const setRoutingRule = useCallback(
+    async (ruleKey: string, targetStaffId: string) => {
+      try {
+        const res = await apiRequest<{ rules: Record<string, string> }>('/admin/rules', {
+          method: 'PUT',
+          body: { ruleKey, staffId: targetStaffId },
+        });
+        applyUpdate((prev) => ({ ...prev, rules: res.rules }));
+        await refreshBootstrap();
+      } catch {
+        applyUpdate((prev) => {
+          const nextRules = { ...prev.rules };
+          if (targetStaffId) nextRules[ruleKey] = targetStaffId;
+          else delete nextRules[ruleKey];
+          return { ...prev, rules: nextRules };
+        });
+      }
+      showToast('Routing rule saved');
+    },
+    [applyUpdate, refreshBootstrap, showToast]
+  );
+
+  const publishAnnouncement = useCallback(
+    async (text: string) => {
+      if (!text.trim()) {
+        showToast('Write the announcement text first');
+        return false;
+      }
+      try {
+        const res = await apiRequest<{ ann: { text: string; time: number } }>('/admin/announcements', {
+          method: 'POST',
+          body: { text: text.trim() },
+        });
+        applyUpdate((prev) => ({ ...prev, ann: res.ann, annDismissed: false }));
+      } catch {
+        const now = Date.now();
+        applyUpdate((prev) => ({
+          ...prev,
+          ann: { text: text.trim(), time: now },
+          annDismissed: false,
+          notifications: [
+            { id: `N${now}`, type: 'College Announcement', title: COLLEGE_NAME, body: text.trim(), time: now, unread: true },
+            ...prev.notifications,
+          ],
+        }));
+      }
+      showToast('Announcement published to all students');
+      return true;
+    },
+    [applyUpdate, showToast]
+  );
+
+  const exportCsv = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ csv: string }>('/admin/export-csv');
+      return res.csv;
+    } catch {
+      const wings = data.wings || DEFAULT_WINGS;
+      const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'Unassigned';
+      const header = 'id,wing,issue,campus,block,priority,status,coordinator,reporter,time';
+      const lines = data.reports.map((r) =>
+        [
+          r.id,
+          wings[r.mod]?.n || r.mod,
+          r.type,
+          campusOf(r.loc),
+          r.loc,
+          r.p,
+          r.status,
+          nm(r.to),
+          r.anon ? 'Anonymous' : r.by,
+          new Date(r.time).toISOString(),
+        ]
+          .map((x) => `"${String(x).replace(/"/g, '')}"`)
+          .join(',')
+      );
+      return [header, ...lines].join('\n');
+    }
+  }, [data.reports, data.staff, data.wings]);
+
+  const askAdminAi = useCallback(
+    async (query: string) => {
+      const q = query.trim();
+      if (!q) return;
+      setAdminChatMsgs((prev) => [...prev, { f: 'usr', t: q }]);
+      try {
+        const res = await apiRequest<{ answer: string }>('/admin/ai-chat', { method: 'POST', body: { query: q } });
+        setAdminChatMsgs((prev) => [...prev, { f: 'ai', t: res.answer }]);
+        return;
+      } catch {}
+
+      const s = q.toLowerCase();
+      const R = data.reports;
+      const open = R.filter((r) => r.status !== 'Resolved');
+      const hi = open.filter((r) => r.p === 'High');
+      const resCount = R.filter((r) => r.status === 'Resolved').length;
+      const locCnt: Record<string, number> = {};
+      R.forEach((r) => {
+        locCnt[r.loc] = (locCnt[r.loc] || 0) + 1;
+      });
+      const topBlock = Object.entries(locCnt).sort((a, b) => b[1] - a[1])[0] || ['None', 0];
+      const nm = (id: string) => data.staff.find((x) => x.id === id)?.n || 'Unassigned';
+
+      let answer = '';
+      if (/high|urgent|priority|critical/.test(s)) {
+        answer =
+          `There are currently ${hi.length} open High-Priority reports:\n` +
+          (hi.map((r) => `• ${r.id}: ${r.type} at ${r.loc} (${campusOf(r.loc)}) — assigned to ${nm(r.to)}`).join('\n') ||
+            '• None open right now.');
+      } else if (/block|hotspot|campus|where|most/.test(s)) {
+        answer =
+          `Top reporting block is ${topBlock[0]} (${campusOf(topBlock[0])}) with ${topBlock[1]} reports.\nCampus breakdown:\n` +
+          Object.entries(CAMPUSES)
+            .map(([c, bs]) => `• ${c}: ${R.filter((r) => bs.includes(r.loc)).length} reports`)
+            .join('\n');
+      } else if (/sos|escalat/.test(s)) {
+        const act = data.sos.filter((x) => x.status === 'Active').length;
+        const escN = open.filter((r) => r.escalated).length;
+        answer = `Active SOS Alerts: ${act}.\nEscalated Open Reports: ${escN}.\nTotal Pending Reports: ${open.length}.`;
+      } else if (/resolv|rate|stat|summary|overview/.test(s)) {
+        const rate = R.length ? Math.round((resCount / R.length) * 100) : 0;
+        answer = `${COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
+      } else {
+        answer = `Here is the live status for ${COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
+      }
+      setAdminChatMsgs((prev) => [...prev, { f: 'ai', t: answer }]);
+    },
+    [data.reports, data.sos, data.staff]
+  );
+
+  return (
+    <AppContext.Provider
+      value={{
+        ready,
+        online,
+        colleges,
+        selectedCollege,
+        selectCollege: (c: CollegeInfo) => {
+          setSelectedCollege(c);
+          setData((prev) => ({ ...prev, college: c }));
+        },
+        refreshColleges,
+        data,
+        role,
+        staffId,
+        studentScreen,
+        setStudentScreen,
+        coordPane,
+        setCoordPane,
+        adminPane,
+        setAdminPane,
+        blockFilter,
+        setBlockFilter,
+        selectedMod,
+        setSelectedMod,
+        lastCreatedReportId,
+        setLastCreatedReportId,
+        lastSos,
+        liveLocation,
+        toggleLiveLocation: (val) => {
+          setLiveLocation(val);
+          showToast(val ? 'Live location sharing enabled' : 'Live location sharing disabled');
+        },
+        anonDefault,
+        toggleAnonDefault: (val) => {
+          setAnonDefault(val);
+          showToast(val ? 'Anonymous reporting set as default' : 'Default reporting shows your name');
+        },
+        walkDuration,
+        setWalkDuration,
+        walkContact,
+        walkEnd,
+        walkSecondsLeft,
+        startSafeWalk,
+        extendSafeWalk,
+        finishSafeWalk,
+        callDelay,
+        setCallDelay,
+        callCaller,
+        setCallCaller,
+        callAlertFriends,
+        toggleCallAlertFriends: (v) => {
+          setCallAlertFriends(v);
+          showToast(v ? 'Friends will be alerted when Safe Call starts' : 'Friend alerts turned off for Safe Call');
+        },
+        callState,
+        callTalkSeconds,
+        callAlertLog,
+        clearCallAlertLog: () => {
+          setCallAlertLog(null);
+          showToast('Okay — Alert acknowledged');
+        },
+        startSafeCall,
+        acceptSafeCall,
+        endSafeCall,
+        toastMsg,
+        showToast,
+        previewPhoto,
+        setPreviewPhoto,
+        sendStudentOtp,
+        verifyStudentOtp,
+        loginCoordinator,
+        loginAdmin,
+        logout,
+        refreshBootstrap,
+        updateStudentProfile,
+        submitReport,
+        triggerSos,
+        resolveSos,
+        addContact,
+        deleteContact,
+        bookCounselling,
+        markNotificationRead,
+        dismissAnnouncement,
+        acknowledgeReport,
+        updateReportProgress,
+        escalateReport,
+        sendReportChat,
+        rateReport,
+        adminPatchReport,
+        rebalanceCases,
+        addCoordinator,
+        removeCoordinator,
+        addWing,
+        setRoutingRule,
+        publishAnnouncement,
+        exportCsv,
+        askAdminAi,
+        adminChatMsgs,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

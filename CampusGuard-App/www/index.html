@@ -1,0 +1,1799 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6ff"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CampusGuard"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>CampusGuard — Vignan Institute of Technology and Science</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&family=Inter:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f7f5;--card:#ffffff;--ink:#0f172a;--mut:#6b7280;--line:#ecebe6;
+  --pri:#0f172a;--pi:#ffffff;--warn:#b91c1c;--sun:#92400e;--ok:#166534;
+  --sh1:0 1px 0 rgba(15,23,42,.02),0 12px 32px -22px rgba(15,23,42,.25);
+  box-sizing:border-box
+}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px);scroll-behavior:smooth}
+body{margin:0;background:#f7f7f5;color:#0f172a;font:400 15px/1.5 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2{margin:0;font-family:"Instrument Serif",Georgia,serif;font-weight:400;line-height:1.1;letter-spacing:-.01em}
+h1{font-size:34px}h2{font-size:28px}h3{margin:0;font-size:15px;font-weight:600}
+.wrap{max-width:460px;margin:0 auto;padding:16px 16px 120px}.wrap.wide{max-width:1100px;padding-bottom:36px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+.mut{color:var(--mut);font-size:13.5px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;padding:11px 13px;border:1px solid #e2e2dc;border-radius:12px;background:#fff;margin:4px 0 10px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:0;border-color:#0f172a;box-shadow:0 0 0 3px rgba(15,23,42,.08)}
+label{font-weight:600;font-size:13.5px;display:block}
+.btn{border:0;background:#0f172a;color:#fff;padding:12px 16px;border-radius:12px;font-weight:600;cursor:pointer;width:100%;transition:background .15s,transform .1s;text-align:center;text-decoration:none;display:inline-block}
+.btn:hover{background:#1e293b}.btn:active{transform:scale(.98)}
+.btn.sm{width:auto;padding:7px 13px;font-size:13.5px}
+.btn.ghost{background:#fff;color:#0f172a;border:1px solid #dcdcd5}.btn.ghost:hover{background:#f7f7f5}
+.btn.red{background:#b91c1c;color:#fff}.btn.red:hover{background:#991b1b}
+.btn.ok{background:#166534;color:#fff}.btn.ok:hover{background:#14532d}
+.card{background:#fff;border:1px solid #ecebe6;border-radius:20px;padding:18px;margin-bottom:12px;box-shadow:var(--sh1)}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;background:#ecebe6;border-radius:12px;padding:3px;margin:14px 0}
+.tabs button{border:0;background:transparent;padding:9px 8px;border-radius:10px;font-weight:600;cursor:pointer;color:var(--mut);font-size:13.5px}
+.tabs button.on{background:#fff;color:#0f172a;box-shadow:0 2px 6px rgba(15,23,42,.08)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.chip{border:1px solid #dcdcd5;background:#fff;border-radius:10px;padding:7px 12px;cursor:pointer;font-size:13.5px;font-weight:500;transition:all .15s}
+.chip:hover{border-color:#0f172a}.chip.on{background:#0f172a;color:#fff;border-color:#0f172a}
+.tag{display:inline-block;border-radius:99px;padding:3px 10px;font-size:11.5px;font-weight:600;background:#f1f1ed;color:#374151}
+.tag.High,.tag.Escalated{background:#fee2e2;color:#b91c1c}
+.tag.Medium{background:#fef3c7;color:#92400e}
+.tag.Low,.tag.Resolved{background:#dcfce7;color:#166534}
+.photo{width:100%;max-height:190px;object-fit:cover;border-radius:12px;margin-bottom:8px}
+.sec{margin:22px 2px 10px;font-size:11.5px;text-transform:uppercase;letter-spacing:.1em;color:#9ca3af;font-weight:700}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f4f4f0}
+.trow:last-child{border-bottom:0}
+.sw{appearance:none;-webkit-appearance:none;width:44px;height:26px;border-radius:99px;background:#d6d6cf;position:relative;cursor:pointer;margin:0;padding:0;border:0;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.sw:checked{background:#0f172a}.sw:checked::after{transform:translateX(18px)}
+
+/* Landing Page */
+.land{max-width:1060px!important}
+.ltop{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;background:#fff;border:1px solid #ecebe6;border-radius:16px;margin-bottom:14px;flex-wrap:wrap}
+.lh{background:radial-gradient(600px 300px at 95% 0,#1e293b,transparent 70%),#0b1220;color:#fff;border-radius:28px;padding:48px 32px;margin-bottom:16px}
+.lh h1{font-size:clamp(32px,5.5vw,54px);max-width:740px;line-height:1.04;margin:8px 0 14px}
+.lh p{color:#cbd5e1;max-width:620px;font-size:16px;margin:0}
+.lh .eyebrow{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:99px;padding:5px 13px;font-size:12.5px;color:#e2e8f0}
+.lmetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:24px;padding-top:20px;border-top:1px solid rgba(255,255,255,.12)}
+.lmetrics div b{display:block;font-family:"Instrument Serif",serif;font-size:26px;color:#fff;font-weight:400}
+.lmetrics div span{font-size:12.5px;color:#94a3b8}
+.g3l{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px}
+.g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px}
+.step b.n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#0f172a;color:#fff;font-size:13px;margin-bottom:8px}
+
+/* Student UI & Drawer */
+.av2{width:44px;height:44px;border-radius:50%;background:#0f172a;color:#fff;display:grid;place-items:center;font-weight:700;flex:none;overflow:hidden;font-size:17px}
+.av2 img{width:100%;height:100%;object-fit:cover}
+.av2.sm{width:38px;height:38px;font-size:14px}
+.av2.lg{width:84px;height:84px;font-size:32px;margin:0 auto 10px;border:3px solid #ecebe6}
+.iconbtn{width:40px;height:40px;border-radius:12px;border:1px solid #dcdcd5;background:#fff;display:grid;place-items:center;cursor:pointer;position:relative;flex:none;font-size:18px}
+.iconbtn:hover{background:#f7f7f5}
+.nbadge{position:absolute;top:-5px;right:-5px;background:#b91c1c;color:#fff;font-size:10.5px;font-weight:700;min-width:18px;height:18px;border-radius:99px;display:grid;place-items:center;padding:0 4px}
+.drawer-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30;display:flex;justify-content:flex-start}
+.drawer{width:min(300px,82vw);background:#fff;height:100%;padding:20px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 20px 50px rgba(15,23,42,.3);overflow-y:auto}
+.drawer button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;padding:11px 12px;border-radius:12px;font-weight:600;cursor:pointer;color:#0f172a;font-size:14.5px}
+.drawer button:hover,.drawer button.on{background:#f7f7f5}
+.notif-pop{background:#fff;border:1px solid #dcdcd5;border-radius:18px;padding:14px;margin-bottom:14px;box-shadow:0 16px 36px -12px rgba(15,23,42,.25)}
+.nitem{padding:10px;border-radius:12px;margin-bottom:6px;background:#f7f7f5;border-left:3px solid #0f172a}
+.nitem.unread{background:#fffbeb;border-left-color:#b91c1c}
+.pbar{height:6px;border-radius:9px;background:#ecebe6;margin-top:10px;overflow:hidden}.pbar i{display:block;height:100%;background:#0f172a;border-radius:9px}
+.sosl{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:0;background:#0f172a;color:#fff;border-radius:18px;padding:15px;cursor:pointer;margin:10px 0}
+.sosl .ring{width:44px;height:44px;border-radius:50%;background:#b91c1c;display:grid;place-items:center;font-size:22px;flex:none}
+.sosl b{display:block;font-size:15.5px}.sosl small{color:#9ca3af}
+.chipi{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:21px;background:color-mix(in srgb,var(--c,#0f172a) 12%,#fff);flex:none}
+.sr{display:flex;gap:13px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid #ecebe6;border-radius:16px;padding:13px 14px;margin-bottom:9px;cursor:pointer;transition:border-color .15s,transform .1s}
+.sr:hover{border-color:#0f172a}.sr:active{transform:scale(.99)}.sr b{display:block;font-size:14.5px}.sr small{color:#6b7280;font-size:13px}.chev{color:#9ca3af;font-size:20px}
+.g4s{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tq{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #ecebe6;border-radius:16px;padding:13px;font-weight:600;cursor:pointer;text-align:left;font-size:14px}.tq span{font-size:20px}
+.note{background:#fffbeb!important;border-color:#fde68a!important}
+.fh{background:#fff;color:#0f172a;border:1px solid #ecebe6;border-radius:20px;padding:16px;margin-bottom:12px}
+.pgb{height:6px;border-radius:9px;background:#ecebe6;margin-top:10px;overflow:hidden}.pgb div{height:100%;background:#0f172a;border-radius:9px;transition:width .3s}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 14px}
+.big{border:1px solid #e2e2dc;background:#fff;border-radius:14px;padding:11px 6px;cursor:pointer;display:grid;gap:4px;justify-items:center;font-weight:600;font-size:12.5px;text-align:center}
+.big i{font-style:normal;font-size:24px}.big.on{background:#0f172a;border-color:#0f172a;color:#fff}
+.aip{background:#f1f5f9;border-radius:14px;padding:11px 13px;font-size:13.5px;margin-bottom:12px}
+.drop{display:block;border:1.5px dashed #cbd5e1;border-radius:14px;text-align:center;padding:14px;cursor:pointer;margin:4px 0 12px;color:var(--mut);background:#fff}.drop input{display:none}
+.tl{display:flex;align-items:center;margin-top:8px}.tl span{width:14px;height:14px;border-radius:50%;background:#ecebe6;flex:none}.tl span.d{background:#166534}.tl hr{flex:1;border:0;height:3px;background:#ecebe6;margin:0}.tl hr.d{background:#166534}
+.tlb{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:3px}
+
+/* Bottom Navigation Bar — 5 Columns with Centered Prominent SOS Button */
+.nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));width:min(440px,calc(100% - 20px));background:#fff;border:1px solid #ecebe6;border-radius:22px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;gap:4px;padding:7px 8px;box-shadow:0 18px 40px -16px rgba(15,23,42,.3);z-index:10}
+.nav button{border:0;background:none;font-size:11px;font-weight:600;color:var(--mut);cursor:pointer;display:grid;gap:2px;justify-items:center;align-items:center;padding:5px 2px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:12px;transition:background .15s,color .15s,transform .1s}
+.nav button:active{transform:scale(.96)}
+.nav button.on{color:#0f172a}
+.nav i{font-style:normal;font-size:18px;line-height:1.1;opacity:.65}
+.nav button.on i{opacity:1}
+.nav button.sos-nav{background:#b91c1c;color:#fff;border-radius:14px;padding:6px 4px;font-weight:700;box-shadow:0 8px 18px -6px rgba(185,28,28,.65)}
+.nav button.sos-nav:hover{background:#991b1b}
+.nav button.sos-nav i{opacity:1;font-size:17px}
+.nav button.sos-nav.on{background:#991b1b;color:#fff;box-shadow:0 0 0 3px rgba(185,28,28,.22)}
+
+.callscr{position:fixed;inset:0;background:radial-gradient(600px 400px at 50% 0%,#1e293b,#0b1220 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:35;padding:24px;color:#fff;text-align:center}
+.cbs{display:flex;gap:64px;margin-top:70px}.cb{width:68px;height:68px;border-radius:50%;border:0;color:#fff;font-size:26px;cursor:pointer;box-shadow:0 14px 28px -8px rgba(0,0,0,.5)}
+
+/* SOS Hold & First Aid */
+#hold{width:185px;height:185px;border-radius:50%;border:0;background:#b91c1c;color:#fff;font-weight:800;font-size:19px;display:block;margin:12px auto;cursor:pointer;position:relative;overflow:hidden;touch-action:none;user-select:none;box-shadow:0 0 0 12px rgba(185,28,28,.12)}
+#hold::after{content:"";position:absolute;inset:auto 0 0 0;height:0;background:rgba(0,0,0,.35)}
+#hold.holding::after{height:100%;transition:height 1.5s linear}
+.sosrow{border-left:5px solid #b91c1c;background:#fffbfb}
+details.fa{background:#fff;border:1px solid #ecebe6;border-radius:16px;margin-bottom:10px;padding:0 14px}
+details.fa summary{display:flex;gap:12px;align-items:center;padding:13px 0;cursor:pointer;list-style:none}
+details.fa summary::-webkit-details-marker{display:none}
+details.fa summary small{display:block;color:#6b7280}
+.fi{font-size:24px;width:42px;height:42px;border-radius:12px;background:#f1f5f9;display:grid;place-items:center;flex:none}
+details.fa ol{margin:0 0 10px;padding-left:22px}details.fa li{margin:5px 0}
+.dont{background:#fef2f2;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:13.5px;color:#7f1d1d}.u{color:#b91c1c!important;font-weight:700}
+.cb2{display:flex;flex-direction:column;align-items:center;gap:2px;background:#fff;border:1px solid #ecebe6;border-radius:18px;padding:15px;text-decoration:none;color:#0f172a}
+.cb2 b{font-size:28px;font-family:"Instrument Serif",serif;font-weight:400;color:#b91c1c}.cb2 span{color:#6b7280;font-size:13px}
+.pr{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #f1f1ed}.pr:first-of-type{border-top:0}
+.call{display:inline-flex;gap:6px;align-items:center;border:1px solid #dcdcd5;background:#fff;border-radius:10px;padding:6px 11px;font-size:13px;font-weight:600;color:#0f172a;text-decoration:none;margin:3px 6px 3px 0}
+
+/* Admin & Coordinator Dashboards */
+.dsh{display:grid;grid-template-columns:210px 1fr;gap:16px}
+.side{display:flex;flex-direction:column;gap:4px;position:sticky;top:12px;align-self:start}
+.side button{display:flex;gap:10px;align-items:center;border:0;background:transparent;padding:11px 12px;border-radius:14px;font-weight:600;cursor:pointer;text-align:left;color:var(--mut);font-size:14px}
+.side button.on{background:#fff;color:#0f172a;border:1px solid #ecebe6;box-shadow:var(--sh1)}.side i{font-style:normal;font-size:17px}
+.nb{margin-left:auto;background:#b91c1c;color:#fff;border-radius:99px;padding:1px 8px;font-size:11.5px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-bottom:12px}
+.kpi b{font-size:32px;display:block;line-height:1.05;font-family:"Instrument Serif",serif;font-weight:400;color:#0f172a}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.bar{display:grid;grid-template-columns:135px 1fr 34px;gap:8px;align-items:center;margin:8px 0;font-size:13.5px}
+.bar i{display:block;height:11px;border-radius:6px;background:var(--c,#0f172a)}
+.scroll{overflow-x:auto;border:1px solid #ecebe6;border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:#fff}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #f1f1ed;vertical-align:top}
+th{background:#f7f7f5;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+td select{margin:0;padding:6px 8px;font-size:13px}
+.ai{border-left:4px solid #0f172a}
+.wa{border:1px solid #ecebe6;border-radius:16px;padding:14px;margin-bottom:12px;background:#fff}
+.bub{background:#dcf8c6;border-radius:4px 14px 14px 14px;padding:11px 13px;white-space:pre-line;font-size:13.5px;margin:8px 0;color:#0b2e13;line-height:1.45}
+.rep{display:flex;gap:12px;align-items:center;background:#f7f7f5;border-radius:14px;padding:11px 12px;flex-wrap:wrap}.rep>div:not(.av2){flex:1;min-width:150px}
+.cr{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:#f1f1ed;border-radius:6px;padding:2px 6px}
+.ans{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13.5px}.ans.u{background:#f7f7f5;border-color:#ecebe6}
+.cf{text-align:center;padding:12px 0 6px}.okc{width:58px;height:58px;border-radius:50%;background:#166534;color:#fff;display:grid;place-items:center;font-size:30px;margin:0 auto 10px}
+.asg{display:flex;gap:12px;align-items:center;background:#f7f7f5;border-radius:14px;padding:11px;margin:8px 0;flex-wrap:wrap}
+.eb{font-size:11px;letter-spacing:.12em;color:#9ca3af;font-weight:700;margin-bottom:8px}
+.stp{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:14px}.stp i{width:20px;height:20px;border-radius:50%;background:#166534;color:#fff;display:grid;place-items:center;font-size:11px;font-style:normal;flex:none}.stp i.w{background:#e5e7eb;color:#6b7280}
+.campus-card{border:1px solid #ecebe6;border-radius:14px;padding:12px;background:#fafaf9}
+.block-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-top:10px}
+.blk{border:1px solid #ecebe6;border-radius:14px;padding:12px;background:#fff}
+
+/* Floating AI Chatbot */
+.aibot-fab{position:fixed;right:20px;bottom:20px;z-index:25;background:#0f172a;color:#fff;border:0;border-radius:99px;padding:12px 18px;font-weight:600;font-size:14px;cursor:pointer;box-shadow:0 12px 28px -6px rgba(15,23,42,.45);display:flex;align-items:center;gap:8px}
+.aibot-fab:hover{background:#1e293b}
+.aibot-box{position:fixed;right:20px;bottom:76px;width:min(380px,calc(100vw - 32px));max-height:72vh;background:#fff;border:1px solid #dcdcd5;border-radius:20px;box-shadow:0 24px 50px -12px rgba(15,23,42,.35);z-index:26;display:flex;flex-direction:column;overflow:hidden}
+.aibot-hd{background:#0f172a;color:#fff;padding:13px 16px;display:flex;justify-content:space-between;align-items:center}
+.aibot-msgs{padding:12px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;max-height:310px;background:#f7f7f5}
+.m-ai{background:#fff;border:1px solid #ecebe6;border-radius:14px 14px 14px 4px;padding:10px 12px;font-size:13.5px;white-space:pre-line;align-self:flex-start;max-width:90%}
+.m-usr{background:#0f172a;color:#fff;border-radius:14px 14px 4px 14px;padding:9px 12px;font-size:13.5px;align-self:flex-end;max-width:85%}
+.aibot-in{padding:10px;background:#fff;border-top:1px solid #ecebe6;display:flex;gap:6px}
+.aibot-in input{margin:0;flex:1;padding:9px 11px;font-size:13.5px}
+
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:40;max-width:90%;font-size:13.5px;font-weight:500;box-shadow:0 12px 24px rgba(15,23,42,.3)}
+#modal{position:fixed;inset:0;background:rgba(15,23,42,.75);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+#modal img{max-width:100%;max-height:90vh;border-radius:12px}
+
+.dsh{grid-template-columns:1fr}.side{flex-direction:row;overflow-x:auto;position:static}.side button{white-space:nowrap}
+
+/* CampusGuard premium refresh */
+:root{--bg:#f3f5ff;--line:#e2e7fb;--pri:#4f46e5;--sh1:0 12px 32px -22px rgba(49,46,129,.24)}
+body{background:radial-gradient(900px 420px at 100% 0%,#e7eaff 0%,transparent 65%),#f4f6ff;color:#17183f}
+h1,h2{font-family:"Bricolage Grotesque",Inter,sans-serif;font-weight:800;letter-spacing:-.035em}
+.card{border-color:#e1e6fb;border-radius:20px;box-shadow:0 10px 28px -22px rgba(51,65,180,.35)}
+.btn{background:linear-gradient(115deg,#5146e5,#7c3aed);box-shadow:0 8px 18px -14px rgba(79,70,229,.8)}
+.btn:hover{background:linear-gradient(115deg,#4338ca,#6d28d9)}
+.btn.ghost{box-shadow:none;border-color:#dfe3f5;color:#3730a3}
+.dsh{grid-template-columns:232px minmax(0,1fr);gap:20px;align-items:start}
+.side{background:#fff;border:1px solid #e1e6fb;border-radius:22px;padding:12px;box-shadow:0 10px 28px -22px rgba(51,65,180,.3)}
+.side button{color:#667096;padding:12px 13px;border-radius:13px;transition:.18s ease}
+.side button:hover{background:#f5f5ff;color:#4338ca}
+.side button.on{background:linear-gradient(110deg,#5146e5,#7c3aed);color:white;border:0;box-shadow:0 8px 18px -12px rgba(79,70,229,.9)}
+.nb{background:#fb4265}
+.kpis{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.kpi{position:relative;overflow:hidden;min-height:118px;padding:18px 17px}
+.kpi:after{content:"";position:absolute;width:88px;height:88px;border-radius:50%;right:-28px;top:-30px;background:#eef0ff}
+.kpi:nth-child(2):after{background:#fff6d9}.kpi:nth-child(3):after{background:#dcfaed}.kpi:nth-child(4):after,.kpi:nth-child(5):after{background:#ffebf0}
+.kpi b{font-family:"Bricolage Grotesque",sans-serif;font-weight:800;font-size:34px;position:relative;z-index:1}
+.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.admin-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:25px 30px;margin-bottom:20px;border-radius:26px;background:linear-gradient(112deg,#211d58 0%,#3d35b9 56%,#7c3aed 100%);color:white;box-shadow:0 20px 40px -28px rgba(49,46,129,.65)}
+.admin-hero h1{font-size:clamp(23px,3vw,34px);line-height:1.08;margin:3px 0 5px;color:#fff}
+.admin-eyebrow{font-size:11px;font-weight:800;letter-spacing:.16em;color:#c7c5ff}
+.admin-eyebrow.dark{color:#655be9}
+.admin-sub{font-size:13px;color:#d9d8ff}.admin-sub span{padding:0 5px;color:#a5a2f5}
+.admin-logout{border:0;border-radius:13px;background:white;color:#4338ca;padding:11px 17px;font-weight:800;cursor:pointer;white-space:nowrap}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 2px 16px}
+.section-heading h2{font-size:27px;margin:3px 0}.section-heading p{margin:0}
+.campus-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-bottom:16px}
+.campus-stat-card{background:white;border:1px solid #e1e6fb;border-radius:19px;padding:18px;box-shadow:var(--sh1)}
+.campus-card-head{display:flex;align-items:center;justify-content:space-between}.campus-symbol{width:40px;height:40px;display:grid;place-items:center;border-radius:13px;background:#f0efff;font-size:21px}
+.campus-stat-card h3{margin-top:14px;font-size:15px}.campus-total{font-size:34px;font-weight:800;letter-spacing:-.04em;margin:5px 0}.campus-total small{font-size:12px;color:#7a80a0;font-weight:500;letter-spacing:0}
+.campus-track,.block-stat-track{height:8px;border-radius:99px;background:#edf0fb;overflow:hidden}.campus-track i,.block-stat-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#5146e5,#10b981)}
+.campus-stat-foot{display:flex;justify-content:space-between;margin-top:10px;color:#737a9d;font-size:12px}.campus-stat-foot b{color:#20234b}
+.block-stat-row{display:grid;grid-template-columns:130px minmax(70px,1fr) 28px 78px;gap:12px;align-items:center;width:100%;padding:12px 4px;border:0;border-bottom:1px solid #eef0fa;background:white;text-align:left;cursor:pointer}.block-stat-row:last-child{border:0}.block-stat-row span:first-child small{display:block;color:#858baa;font-size:11px}.block-stat-row>small{color:#6d7394}.block-stat-row:hover{background:#fafaff}
+.profile-wrap{max-width:650px!important}.profile-hero{position:relative;text-align:center;padding:22px 18px 24px;border-radius:24px;background:linear-gradient(125deg,#211d58,#4f46e5 65%,#7c3aed);color:white;margin-bottom:12px;overflow:hidden}.profile-hero:after{content:"";position:absolute;width:220px;height:220px;border-radius:50%;border:1px solid rgba(255,255,255,.12);right:-80px;top:-110px;box-shadow:0 0 0 25px rgba(255,255,255,.04),0 0 0 50px rgba(255,255,255,.03)}.profile-kicker{font-size:10px;letter-spacing:.16em;font-weight:800;color:#d8d5ff}.profile-status{font-size:11px;color:#b9f6d5}.profile-hero-top{display:flex;justify-content:space-between;margin-bottom:18px}.profile-hero .av2{background:#fff;color:#4f46e5;border-color:rgba(255,255,255,.35)}.profile-hero h2{font-size:25px;margin:6px 0 2px}.profile-hero p{margin:0;color:#d8d7ff;font-size:13px}.photo-edit{margin-top:12px;background:rgba(255,255,255,.12)!important;color:#fff!important;border-color:rgba(255,255,255,.35)!important}
+.profile-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:12px}.profile-stats>div{padding:13px;border:1px solid #e1e6fb;border-radius:15px;background:#fff;text-align:center}.profile-stats b{display:block;font-size:19px;color:#29245f}.profile-stats span{font-size:11px;color:#737a9d}.profile-details h3{font-size:16px}.profile-info{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.profile-info>div{padding:11px 0;border-bottom:1px solid #eff1f9;min-width:0}.profile-info span{display:block;font-size:11px;color:#7a80a0;margin-bottom:3px}.profile-info b{font-size:13px;overflow-wrap:anywhere}.profile-form{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.profile-form label{font-size:12px;color:#555b7c}.profile-form input,.profile-form select{border-color:#e0e4f3;background:#fbfcff}.profile-form>div:nth-child(4){grid-column:1/-1}
+.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.dsh{grid-template-columns:200px minmax(0,1fr)}
+.dsh{grid-template-columns:1fr}.side{flex-direction:row;overflow-x:auto;position:static;white-space:nowrap}.side button{white-space:nowrap}.admin-hero{padding:20px;border-radius:20px;align-items:flex-start}.campus-stat-grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.admin-hero{flex-direction:column}.admin-logout{align-self:flex-start}.profile-form,.profile-info{grid-template-columns:1fr}.profile-form>div:nth-child(4){grid-column:auto}.block-stat-row{grid-template-columns:95px minmax(45px,1fr) 22px 65px;gap:7px;font-size:12px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+
+/* Premium visual refresh */
+:root{--bg:#f4f6fb;--card:#fff;--ink:#17213d;--mut:#69758f;--line:#e6eaf3;--pri:#5146e5;--sh1:0 10px 30px rgba(25,38,75,.055)}
+body{background:linear-gradient(180deg,#f6f7ff 0,#f5f7fb 360px,#f7f8fc 100%);color:var(--ink)}
+.card,.fh,.notif-pop{border-color:#e7eaf4;box-shadow:0 10px 30px rgba(31,45,90,.055)}
+.btn{background:linear-gradient(135deg,#5548ed,#7644e8);box-shadow:0 7px 16px rgba(87,72,226,.16)}.btn:hover{background:linear-gradient(135deg,#473bd8,#6534d7)}.btn.ghost{background:#fff;color:#34405e;border:1px solid #e2e7f1;box-shadow:none}.btn.red{background:linear-gradient(135deg,#e23d55,#c91e43)}.btn.ok{background:linear-gradient(135deg,#0da878,#07865f)}
+.iconbtn{border-color:#e5e9f2}.nav{border-color:#e6e9f3;box-shadow:0 14px 40px rgba(31,45,90,.14);backdrop-filter:blur(18px)}.nav button.on{color:#5146e5}.nav button.sos-nav{background:linear-gradient(135deg,#e64b61,#c9234a);box-shadow:0 8px 18px rgba(210,44,77,.25)}
+.sosl{background:linear-gradient(115deg,#26245f,#5144c9);box-shadow:0 12px 24px rgba(58,52,150,.16)}.sosl .ring{background:rgba(255,255,255,.16)}
+.profile-hero{background:radial-gradient(circle at 90% 0,rgba(255,255,255,.22),transparent 34%),linear-gradient(135deg,#26245f,#5743d6 62%,#7a42e8);color:#fff;border:0;box-shadow:0 18px 38px rgba(67,55,170,.2)}.profile-hero p{color:rgba(255,255,255,.78)}.profile-status{background:rgba(255,255,255,.16);color:#fff}.profile-kicker{color:rgba(255,255,255,.72)}
+input,select,textarea{border-color:#e3e8f2;border-radius:12px}input:focus,select:focus,textarea:focus{border-color:#7468ed;box-shadow:0 0 0 3px rgba(105,91,230,.12)}
+.sos-page{max-width:560px;padding-bottom:135px}.sos-eyebrow{font-size:10px;letter-spacing:.15em;font-weight:800;color:#7b83a0}
+.sos-intro{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:14px;padding:22px;margin:12px 0 14px;border-radius:24px;background:radial-gradient(circle at 90% 10%,rgba(255,255,255,.18),transparent 34%),linear-gradient(130deg,#25235d,#4c42bd 58%,#6c42d9);color:#fff;box-shadow:0 18px 38px rgba(60,51,160,.2)}.sos-intro-copy{position:relative;z-index:1;max-width:390px}.sos-live-pill{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid rgba(255,255,255,.2);border-radius:99px;background:rgba(255,255,255,.1);font-size:9px;letter-spacing:.13em;font-weight:800;color:#e8e8ff}.sos-live-pill i,.sos-active-pulse{width:7px;height:7px;border-radius:50%;background:#55e0ad;box-shadow:0 0 0 4px rgba(85,224,173,.14)}.sos-intro h1{font:800 27px/1.08 "Bricolage Grotesque",Inter,sans-serif;letter-spacing:-.04em;margin:14px 0 8px;color:#fff}.sos-intro p{font-size:12.5px;line-height:1.65;color:rgba(255,255,255,.76);margin:0}.sos-shield{width:65px;height:65px;flex:none;border:1px solid rgba(255,255,255,.2);border-radius:21px;display:grid;place-items:center;font-size:30px;color:#fff;background:rgba(255,255,255,.12);transform:rotate(-8deg)}
+.sos-emergency-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.sos-call-card{display:flex;align-items:center;gap:10px;min-width:0;padding:13px 12px;border:1px solid #e5e9f3;border-radius:17px;background:#fff;text-decoration:none;color:#202b48;box-shadow:0 8px 22px rgba(30,43,83,.045)}.sos-call-primary{border-color:#f4cbd3;background:linear-gradient(135deg,#fff8f9,#fff)}.sos-call-icon{width:36px;height:36px;flex:none;border-radius:12px;display:grid;place-items:center;background:#fff0f2;color:#d32f4d;font-size:19px}.sos-call-card b,.sos-call-card small{display:block}.sos-call-card b{font-size:13px}.sos-call-card small{font-size:10px;color:#7c879e;margin-top:3px;line-height:1.35}.sos-arrow{margin-left:auto;color:#a2abc0}
+.sos-action-card,.sos-contacts-card{background:#fff;border:1px solid #e6eaf3;border-radius:22px;padding:18px;margin-bottom:13px}.sos-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.sos-step{font-size:9px;letter-spacing:.15em;font-weight:800;color:#8791aa}.sos-card-head h3{font-size:17px;margin-top:4px;color:#202b48}.sos-secure,.sos-count{font-size:9px;letter-spacing:.1em;font-weight:800;border-radius:99px;padding:6px 9px;background:#eafaf4;color:#09835e}.sos-muted{font-size:11.5px;color:#77829a;line-height:1.65;margin:8px 0 0}
+.sos-orbit-wrap{height:208px;position:relative;display:grid;place-items:center;margin:5px 0 0}.sos-orbit{position:absolute;border-radius:50%;border:1px solid rgba(224,57,82,.14);pointer-events:none}.sos-orbit-one{width:188px;height:188px}.sos-orbit-two{width:160px;height:160px;border-style:dashed;border-color:rgba(224,57,82,.22)}#hold{z-index:1;width:132px;height:132px;border-radius:50%;margin:0;background:radial-gradient(circle at 35% 25%,#ff8290,#ed4964 42%,#c91f46);border:7px solid #fff;box-shadow:0 0 0 1px #f5d4da,0 12px 28px rgba(207,37,73,.25),0 0 0 12px rgba(225,67,93,.055);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#fff;transition:transform .15s,box-shadow .2s}#hold:active{transform:scale(.97)}#hold .sos-button-icon{font:800 34px/1 "Bricolage Grotesque",Inter,sans-serif;letter-spacing:.03em}#hold small{font-size:8px;letter-spacing:.16em;font-weight:800;color:rgba(255,255,255,.86)}#hold:after{background:rgba(105,9,31,.25);border-radius:50%}#hold.holding{box-shadow:0 0 0 1px #f5d4da,0 12px 28px rgba(207,37,73,.3),0 0 0 15px rgba(225,67,93,.13)}.sos-hold-hint{display:flex;align-items:center;justify-content:center;gap:7px;font-size:10px;color:#929bb0;margin-top:-2px}.sos-secondary-trigger{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:1px solid #e8eaf2;border-radius:13px;background:#fafbfe;color:#495570;padding:11px;margin-top:13px;font-size:11px;font-weight:700;cursor:pointer}.sos-demo-note{padding:10px 12px;margin-top:12px;border-radius:11px;background:#f5f6fb;color:#79839a;font-size:10px;line-height:1.55}.sos-demo-note b{color:#515e7b}
+.sos-location-card{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;padding:15px;border:1px solid #e6eaf3;border-radius:18px;background:#fff;margin-bottom:13px}.sos-location-icon{width:38px;height:38px;border-radius:12px;background:#eff1ff;color:#6255dc;display:grid;place-items:center;font-size:22px}.sos-location-copy b,.sos-location-copy small{display:block}.sos-location-copy b{font-size:12px;color:#273250}.sos-location-copy small{font-size:10px;color:#8791a7;line-height:1.4;margin-top:3px}.sos-switch{position:relative;width:39px;height:23px;display:block}.sos-switch input{position:absolute;opacity:0;width:1px;height:1px}.sos-switch span{position:absolute;inset:0;border-radius:99px;background:#dce1ed;transition:background .2s;cursor:pointer}.sos-switch span:after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(20,30,60,.2);transition:transform .2s}.sos-switch input:checked+span{background:#6559df}.sos-switch input:checked+span:after{transform:translateX(16px)}.sos-location-status{grid-column:2/4;font-size:9px;color:#8490a7;margin-top:-5px}
+.sos-active-card{background:#fff;border:1px solid #f0cbd2;border-radius:19px;padding:16px;margin-bottom:13px}.sos-active-head{display:flex;align-items:center;gap:10px}.sos-active-head>div{flex:1}.sos-active-head b,.sos-active-head small{display:block}.sos-active-head b{font-size:13px;color:#a92240}.sos-active-head small{font-size:10px;color:#8992a7;margin-top:3px}.sos-active-tag{font-size:9px;font-weight:800;letter-spacing:.1em;color:#c22b49;background:#fff0f2;border-radius:99px;padding:6px 8px}.sos-active-card p{font-size:11px;color:#707b92;line-height:1.6;margin:12px 0 7px}.sos-map-link{font-size:11px;color:#5146d9;font-weight:700;text-decoration:none}.sos-active-actions{display:flex;gap:8px;margin-top:14px}.sos-active-actions .btn{flex:1;font-size:10px;padding:10px 8px}
+.sos-count{background:#f0efff;color:#6559d9}.sos-contact-list{margin-top:12px}.sos-contact-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #f0f2f7}.sos-contact-row:last-child{border-bottom:0}.sos-contact-avatar{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:#f0efff;color:#6559d9;font-weight:800;font-size:13px;flex:none}.sos-contact-details{flex:1;min-width:0}.sos-contact-details b,.sos-contact-details small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sos-contact-details b{font-size:12px;color:#2c3653}.sos-contact-details small{font-size:10px;color:#8993a9;margin-top:3px}.sos-contact-call,.sos-remove{width:31px;height:31px;display:grid;place-items:center;border-radius:10px;border:1px solid #e7eaf2;background:#fff;color:#5b54d6;text-decoration:none;font-size:14px;cursor:pointer;flex:none}.sos-remove{color:#a3aabd;font-size:18px}.sos-remove:hover{background:#fff1f3;color:#cf3150;border-color:#f5d3da}.sos-empty{display:grid;justify-items:center;gap:5px;padding:20px 10px;color:#8791a7;text-align:center}.sos-empty span{font-size:24px}.sos-empty b{font-size:12px;color:#46516e}.sos-empty small{font-size:10px}.sos-add-form{border-top:1px solid #edf0f6;padding-top:14px;margin-top:8px}.sos-add-form>label{font-size:11px;color:#4b5672}.sos-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sos-add-form input,.sos-add-form select{margin:6px 0 8px;font-size:11px;padding:10px 11px}.sos-add-form .btn{font-size:11px;padding:11px}.sos-footer-note{text-align:center;font-size:10px;line-height:1.6;color:#8a94a9;padding:2px 12px 14px}.sos-footer-note a{color:#5548d8;font-weight:800;text-decoration:none}
+.sos-page{padding-left:13px;padding-right:13px}.sos-intro{padding:19px 17px}.sos-intro h1{font-size:24px}.sos-shield{width:52px;height:52px;border-radius:17px}.sos-call-card{padding:11px 9px;gap:7px}.sos-call-card small{font-size:9px}.sos-action-card,.sos-contacts-card{padding:15px}.sos-form-grid{grid-template-columns:1fr}.sos-active-actions{flex-direction:column}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+/* ===== App shell: phone dimensions ===== */
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;justify-content:center;align-items:center;background:#e9ebf7;-webkit-user-select:none;user-select:none}
+input,textarea,select{-webkit-user-select:text;user-select:text}
+#phone{position:relative;width:100%;height:100dvh;overflow:hidden;transform:translateZ(0);padding-top:env(safe-area-inset-top,0px);background:linear-gradient(180deg,#f6f7ff 0,#f5f7fb 360px,#f7f8fc 100%)}
+@media(min-width:500px){#phone{width:414px;height:min(880px,calc(100dvh - 32px));border-radius:42px;border:10px solid #17183f;box-shadow:0 40px 80px -30px rgba(23,24,63,.5)}}
+#app{height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#app::-webkit-scrollbar{display:none}
+.wrap,.wrap.wide,.profile-wrap,.sos-page,.land{max-width:100%!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;min-height:0!important;padding:14px 14px 120px!important}
+.sos-page{padding-bottom:135px!important}
+.wrap.wide:not(.land){padding-bottom:104px!important}
+.land{padding-bottom:28px!important}
+#toast{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+#splash{position:absolute;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:24px;color:#fff;background:radial-gradient(circle at 80% 0,rgba(255,255,255,.2),transparent 40%),linear-gradient(135deg,#211d58,#4f46e5 62%,#7c3aed);transition:opacity .4s}
+#splash .sp-logo{width:86px;height:86px;border-radius:28px;display:grid;place-items:center;font-size:44px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);margin-bottom:10px}
+#splash .sp-t{font:800 32px "Bricolage Grotesque",Inter,sans-serif;letter-spacing:-.03em}
+#splash .sp-s{font-size:12.5px;color:#d9d8ff}
+
+/* Landing in app form */
+.ltop{flex-wrap:nowrap}
+.lh{padding:28px 20px;border-radius:24px}
+.lh h1{font-size:30px}
+.lh .row{flex-direction:column;align-items:stretch;gap:10px}
+.lh .row .btn{width:100%!important}
+.lmetrics{grid-template-columns:1fr 1fr}
+
+/* Admin / coordinator: bottom tab bar */
+.dsh{display:block}
+.side{position:fixed!important;left:0;right:0;bottom:0;top:auto;z-index:12;flex-direction:row!important;overflow-x:auto;gap:2px;background:rgba(255,255,255,.96);backdrop-filter:blur(16px);border:0;border-top:1px solid #e1e6fb;border-radius:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 30px rgba(31,45,90,.08);scrollbar-width:none}
+.side::-webkit-scrollbar{display:none}
+.side button{flex-direction:column;gap:3px;font-size:10.5px;padding:7px 10px;min-width:76px;position:relative;flex:none;white-space:nowrap}
+.side i{font-size:19px}
+.side .nb{position:absolute;top:1px;right:10px;font-size:10px;padding:0 6px;margin:0}
+.aibot-fab{right:14px;bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+.aibot-box{right:12px;bottom:calc(144px + env(safe-area-inset-bottom,0px));width:calc(100% - 24px);max-height:62%}
+
+/* Tables become cards */
+.scroll{border:0;overflow:visible;background:transparent}
+.scroll table,.scroll tbody,.scroll tr,.scroll td{display:block;width:100%}
+.scroll tr.hdr{display:none}
+.scroll tr{background:#fff;border:1px solid #e7eaf4;border-radius:16px;padding:8px 12px;margin-bottom:10px}
+.scroll td{border:0;padding:6px 0}
+.scroll td::before{content:attr(data-l);display:block;color:#69758f;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+.scroll td select{width:100%}
+
+@supports(-webkit-touch-callout:none){input,select,textarea{font-size:16px!important}}
+</style></head><body>
+<div id="phone"><div id="app"></div><div id="toast" role="status"></div><div id="modal" data-act="closeimg"></div><div id="splash"><div class="sp-logo">🛡️</div><div class="sp-t">CampusGuard</div><div class="sp-s">Vignan Institute of Technology and Science</div></div></div>
+<script>
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pf=p=>p&&p.length===10?'+91 '+p.slice(0,5)+' '+p.slice(5):esc(p||'Not Available');
+const fmt=t=>new Date(t).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+
+const COLLEGE_NAME="Vignan Institute of Technology and Science";
+const STUDENTS=[{name:'Sravan Kumar',mobile:'9063405925',sid:'VITS-2201',department:'Computer Science and Engineering',year:'3rd Year',h:'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65'},{name:'Ananya Reddy',mobile:'9849011223',sid:'VITS-2204',department:'Computer Science and Engineering',year:'2nd Year',h:'172afe9eb2c56af88ef95bcbd3dbf70f28da9e2fe2cedc41b8a7c72b4da3b99b'},{name:'Karthik Varma',mobile:'9849022334',sid:'VITS-2219',department:'Computer Science and Engineering',year:'4th Year',h:'7f3b53312fcd46b80644cc9be5eed65101a23af81b2553ddb29e8d024b72a1a8'}];
+
+const sha256=(()=>{const K=[],H0=[];let n=2,c=0;const pr=x=>{for(let i=2;i*i<=x;i++)if(x%i<1)return 0;return 1},fr=x=>((x-Math.floor(x))*4294967296)|0;
+for(;c<64;n++)if(pr(n)){if(c<8)H0[c]=fr(Math.sqrt(n));K[c++]=fr(Math.cbrt(n))}
+return s=>{const m=unescape(encodeURIComponent(s)),l=m.length,w=[],h=H0.slice();for(let i=0;i<l;i++)w[i>>2]|=m.charCodeAt(i)<<(24-(i%4)*8);w[l>>2]|=0x80<<(24-(l%4)*8);w[((l+8>>6)<<4)+15]=l*8;
+for(let j=0;j<w.length;j+=16){const x=Array.from({length:16},(_,k)=>w[j+k]|0),a=h.slice();
+for(let i=0;i<64;i++){if(i>=16){const g=x[i-15],d=x[i-2];x[i]=(x[i-16]+(((g>>>7)|(g<<25))^((g>>>18)|(g<<14))^(g>>>3))+x[i-7]+(((d>>>17)|(d<<15))^((d>>>19)|(d<<13))^(d>>>10)))|0}
+const e=a[4],t1=(a[7]+(((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7)))+((e&a[5])^(~e&a[6]))+K[i]+x[i])|0,q=a[0],t2=((((q>>>2)|(q<<30))^((q>>>13)|(q<<19))^((q>>>22)|(q<<10)))+((q&a[1])^(q&a[2])^(a[1]&a[2])))|0;
+a.pop();a.unshift((t1+t2)|0);a[4]=(a[4]+t1)|0}
+for(let i=0;i<8;i++)h[i]=(h[i]+a[i])|0}
+return h.map(v=>(v>>>0).toString(16).padStart(8,'0')).join('')}})();
+const MODS={
+  green:{n:"Green Campus",s:"Garbage, power waste, water leaks",ic:"🌿",c:"#2f855a",to:"Security & facilities team",types:["Garbage & waste","Electricity overuse","Water leakage","Other"]},
+  drug:{n:"Anti-drug & alcohol",s:"Report unethical activity",ic:"🚭",c:"#7c3aed",to:"Campus head office",types:["Substance use","Selling or supply","Alcohol on campus","Other"]},
+  women:{n:"Subhadra Shakti",s:"Women’s safety wing",ic:"🛡️",c:"#be185d",to:"Women’s cell",types:["Harassment","Abusive calls or messages","Stalking","Unsafe area","Other"]},
+  well:{n:"Wellbeing and ragging",s:"Stress, bullying, counselling",ic:"💙",c:"#0369a1",to:"Campus counsellors",types:["Stress or anxiety","Bullying or ragging","Need counselling","Other"]},
+  medical:{n:"Medical emergency",s:"Injury, illness, urgent help",ic:"🚑",c:"#dc2626",to:"Campus doctor and nurse",types:["Injury or accident","Fainting or unconscious","Chest pain or breathing","Other"]}
+};
+
+const G={green:["#047857","#10b981"],drug:["#6d28d9","#8b5cf6"],women:["#9d174d","#ec4899"],well:["#1d4ed8","#0ea5e9"],medical:["#b91c1c","#ef4444"]};
+const TI={"Garbage & waste":"🗑️","Electricity overuse":"💡","Water leakage":"💧","Substance use":"🚬","Selling or supply":"⚠️","Alcohol on campus":"🍺","Harassment":"🚫","Abusive calls or messages":"📵","Stalking":"👣","Unsafe area":"🌑","Stress or anxiety":"🌧️","Bullying or ragging":"😟","Need counselling":"🤝","Injury or accident":"🩸","Fainting or unconscious":"😵","Chest pain or breathing":"🫀","Other":"✏️"};
+const ACT={green:'Security & facilities team to inspect and resolve today',drug:'Campus head & proctor to arrange discreet verification and patrol',women:'Women’s cell to contact student within 1 hour and coordinate security',well:'Student counsellor to reach out discreetly and offer support',medical:'Campus doctor or nurse to attend immediately. Call 108 if critical'};
+
+const CAMPUSES={
+  "Main Campus":["Block C","Library","Canteen","Main gate"],
+  "North Campus":["Ground"],
+  "Hostel Zone":["Hostel A","Hostel B"]
+};
+const LOCS=["Hostel A","Hostel B","Canteen","Library","Block C","Main gate","Ground"];
+const campusOf=loc=>Object.entries(CAMPUSES).find(([,bs])=>bs.includes(loc))?.[0]||"Main Campus";
+
+function triage(m,t,x){
+  const s=(t+" "+x).toLowerCase();
+  const hi=/threat|harass|stalk|follow|abus|assault|sell|supply|inject|fire|spark|suicide|hurt|blackmail|వేధ|బెదిరి|వెంబడ|మంట|ఆత్మహత్య|छेड़|धमकी|पीछा|आग|आत्महत्या|मारपीट|ब्लैकमेल/.test(s);
+  const md=/leak|overflow|smok|alcohol|rag|bully|fight|short circuit|drink|లీక్|మద్యం|పొగ|रिसाव|लीक|शराब|धुआँ|झगड़ा|रैगिंग/.test(s);
+  if(m==="medical"){
+    return{p:/minor|fever|headache|small cut|sprain/i.test(s)?"Medium":"High",tag:"Medical",lang:/[\u0C00-\u0C7F]/.test(s)?"Telugu":/[\u0900-\u097F]/.test(s)?"Hindi":"English"};
+  }
+  let p=hi?"High":md?"Medium":"Low";
+  if(m==="women"&&p==="Low")p="Medium";
+  return{p,tag:{green:"Resource waste",drug:"Discipline",women:"Safety",well:"Wellbeing"}[m]||"General",lang:/[\u0C00-\u0C7F]/.test(s)?"Telugu":/[\u0900-\u097F]/.test(s)?"Hindi":"English"};
+}
+
+function seed(){
+  const D=[
+    ["green","Water leakage","Tap running continuously in 2nd floor washroom","Block C","Resolved",1,false,"Sravan Kumar","Not Available","9063405925"],
+    ["green","Garbage & waste","Overflowing waste bins behind main canteen","Canteen","In review",2,false,"Sravan Kumar","Not Available","9063405925"],
+    ["green","Electricity overuse","Lights and fans left on in empty computer lab","Block C","Resolved",3,false,"Student Reporter","VITS-2204","9849011223"],
+    ["drug","Alcohol on campus","Group spotted near ground boundary after 9 pm","Ground","Received",0.5,true,"Anonymous","Hidden","9849022334"],
+    ["women","Harassment","Verbal harassment reported near main entrance road","Main gate","In review",1.5,false,"Student Reporter","VITS-2219","9849033445"],
+    ["well","Bullying or ragging","First-year students pressured by seniors in corridor","Hostel A","Received",0.8,true,"Anonymous","Hidden","9849044556"],
+    ["green","Garbage & waste","Plastic litter accumulated outside reading hall","Library","Resolved",4,false,"Student Reporter","VITS-2231","9849055667"],
+    ["green","Water leakage","Pipe joint leaking in Hostel B ground corridor","Hostel B","In review",2.2,false,"Student Reporter","VITS-2245","9849066778"],
+    ["drug","Substance use","Smoke smell reported in Hostel B stairwell","Hostel B","Received",1.1,true,"Anonymous","Hidden","9849077889"],
+    ["women","Abusive calls or messages","Repeated unknown harassing calls to student","Hostel A","In review",2.5,false,"Student Reporter","VITS-2252","9849088990"],
+    ["green","Electricity overuse","Air conditioners running in vacant seminar hall","Block C","Resolved",5,false,"Student Reporter","VITS-2260","9849099001"],
+    ["green","Water leakage","Overhead water tank overflowing on terrace","Hostel B","Received",0.4,false,"Student Reporter","VITS-2274","9849010203"],
+    ["women","Unsafe area","Street light not working on pathway toward ground","Ground","Received",0.6,false,"Sravan Kumar","Not Available","9063405925"],
+    ["medical","Fainting or unconscious","Student felt dizzy and fainted in reading hall","Library","Resolved",3.2,false,"Student Reporter","VITS-2288","9849020304"],
+    ["medical","Injury or accident","Minor ankle sprain during evening sports practice","Ground","In review",0.3,false,"Student Reporter","VITS-2291","9849030405"],
+    ["drug","Selling or supply","Suspicious outsider near canteen side gate","Canteen","Received",0.2,true,"Anonymous","Hidden","9849040506"]
+  ];
+  return D.map((d,i)=>({
+    id:"R"+(1001+i),mod:d[0],type:d[1],text:d[2],loc:d[3],status:d[4],
+    time:Date.now()-Math.round(d[5]*864e5),anon:d[6],by:d[7],sid:d[8],mobile:d[9],
+    photo:null,escalated:i===3||i===5,...triage(d[0],d[1],d[2])
+  }));
+}
+
+const DEFAULT_STUDENT={
+  name:"Sravan Kumar",
+  college:COLLEGE_NAME,
+  year:"3rd Year",
+  department:"Computer Science and Engineering",
+  email:"",
+  mobile:"9063405925",
+  sid:"Not Available",
+  address:"",
+  emergencyContact:"",
+  photo:null
+};
+
+let S={
+  view:"login",lstep:"land",tab:"student",otp:false,lf:{},
+  college:{code:"CAMPUS01",name:COLLEGE_NAME,h:"85f2124bf94e9df27e016bb78dd70343d4e55b28ab879cecc62ad37c65fa28d3"},
+  user:null,role:null,pane:"overview",kfilter:"all",profileEditing:false,
+  mod:null,draft:{},reports:seed(),sos:[],
+  contacts:[{name:"Parent (Home)",ph:"9063405925",rel:"Parent"}],
+  callDelay:5,callCaller:"Mom",callAlertFriends:true,callState:null,callAlertLog:null,
+  live:false,filter:"all",last:null,conf:null,
+  menuOpen:false,notifOpen:false,annDismissed:false,
+  notifications:[
+    {id:"N1",type:"Safety Update",title:"Ground Pathway Lighting Inspection",body:"Maintenance & Security team scheduled street light replacement near North Campus Ground tonight at 7:00 PM.",time:Date.now()-18e5,unread:true},
+    {id:"N2",type:"College Announcement",title:"Vignan Institute of Technology and Science — Safety Drive",body:"All students are encouraged to save emergency contacts in Safe Walk and report water/power leaks promptly.",time:Date.now()-72e5,unread:true},
+    {id:"N3",type:"Administration Message",title:"24/7 Subhadra Shakti & Medical Desk Active",body:"Direct coordinator call & WhatsApp routing is active across Main Campus, North Campus, and Hostel Zone.",time:Date.now()-216e5,unread:false},
+    {id:"N4",type:"Report Update",title:"Report R1001 Resolved",body:"Water leakage at Block C 2nd floor washroom has been fixed by facilities team.",time:Date.now()-432e5,unread:false}
+  ],
+  ann:{text:"Welcome to CampusGuard at Vignan Institute of Technology and Science. Report any campus, safety, or medical concern in 30 seconds.",time:Date.now()-36e5},
+  staff:[
+    {id:'H1',n:'Capt. Rao',r:'Chief Security Officer',m:'green',ph:'9848011111',cid:'SEC01',pwh:'9234ebf40bfed92c58c2c2f8a8f352cd20d787fa0930ce4a8354adca9128e09c',sos:true},
+    {id:'H2',n:'Mr. Suresh Babu',r:'Security Supervisor',m:'green',ph:'9848022222',cid:'SEC02',pwh:'345037e2630f83cb9fa3b6f11547b9ded1b5ed309e780298cf10ffeb18241810',sos:true},
+    {id:'P1',n:'Miss Priya Devi',r:'Green & Facilities Coordinator',m:'green',ph:'9848012345',cid:'SEC03',pwh:'adbb594f37dbc7968976afd997a8426a338f82d1b5727376946de0ee5a8f6c45',sos:false},
+    {id:'D1',n:'Dr. Prasad Reddy',r:'Campus Head',m:'drug',ph:'9848044444',cid:'CHD01',pwh:'73aa7216e790db9a3d2a001259b24da305eb5859c576c80644228a94797c97d1',sos:false},
+    {id:'D2',n:'Mr. Venkat Rao',r:'Chief Proctor',m:'drug',ph:'9848055555',cid:'CHD02',pwh:'a59a7fc4716f569103438e87c07b8bd2ddf7b1b664e6910c1d8ecafa0feab223',sos:false},
+    {id:'W1',n:'Prof. Meera Devi',r:'Women’s Cell Head',m:'women',ph:'9848066666',cid:'WOM01',pwh:'9f46323b789d526d71c5f58eadd83761e87c5858eb450c72df32091c2eb77dd9',sos:false},
+    {id:'W2',n:'Dr. Lakshmi Nair',r:'Women’s Cell Counsel',m:'women',ph:'9848077777',cid:'WOM02',pwh:'619892b2080311278ada6815852923ceceee0b09c7116e7a4c8b3700e46a452e',sos:false},
+    {id:'C1',n:'Dr. Anil Sharma',r:'Counsellor',m:'well',ph:'9848088888',cid:'WEL01',pwh:'cb31d696f0df4eee42676a28eacfdd6643974b6d546f9fdb2d57f1727c03af52',sos:false},
+    {id:'C2',n:'Ms. Sneha Iyer',r:'Student Counsellor',m:'well',ph:'9848099999',cid:'WEL02',pwh:'1d47f3acf95a02308cc67eb3e426a0847989ba53825bbfd5d2fe82a70bbecfcd',sos:false},
+    {id:'M1',n:'Nurse Kavita',r:'Campus Nurse',m:'medical',ph:'9848010101',cid:'MED01',pwh:'b9dec99402386f16005c7301587d75b2b18a310cbdf3751e6daac06bf96676c6',sos:false},
+    {id:'M2',n:'Dr. Rahul Verma',r:'Campus Doctor',m:'medical',ph:'9848020202',cid:'MED02',pwh:'1ea1718528d9dcb9236bdab32aef0c61b34a2510d1609b40493329d26f23be94',sos:false}
+  ],
+  rules:{'women|Unsafe area':'H2'},
+  notes:[],
+  chatOpen:false,
+  chatMsgs:[
+    {f:'ai',t:'Hello Admin! Ask me anything about Vignan Institute of Technology and Science reports, high-priority cases, campus/block hotspots, or coordinator workloads.'}
+  ]
+};
+
+const A=document.getElementById("app");
+const PK=['view','lstep','tab','user','role','pane','reports','sos','contacts','notifications','ann','staff','rules','notes','last','live','annDismissed','callDelay','callCaller','callAlertFriends'];
+try{const d=JSON.parse(localStorage.getItem('campusguard.v1')||'null');if(d)PK.forEach(k=>{if(k in d)S[k]=d[k]})}catch(e){}
+const save=()=>{try{const o={};PK.forEach(k=>o[k]=S[k]);localStorage.setItem('campusguard.v1',JSON.stringify(o))}catch(e){}};
+let lastNav=null;
+function toast(m,ms){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display="none",ms||2800)}
+
+const sf=id=>S.staff.find(s=>s.id===id);
+const nm=id=>(sf(id)||{n:'Unassigned'}).n;
+const team=m=>S.staff.filter(s=>s.m===m);
+const op=()=>S.reports.filter(r=>r.status!=='Resolved');
+const cnt=id=>op().filter(r=>r.to===id).length;
+const tot=id=>S.reports.filter(r=>r.to===id).length;
+const pick=mod=>{const p=S.staff.filter(s=>s.m===mod);return p.length?p.sort((a,b)=>cnt(a.id)-cnt(b.id)||tot(a.id)-tot(b.id))[0].id:'none'};
+const aiSum=r=>`${r.type} at ${r.loc} (${campusOf(r.loc)}): ${String(r.text).slice(0,80)}`;
+
+const waMsg=r=>`🚨 *CampusGuard Official Alert*\n*Institution:* ${COLLEGE_NAME}\n*Report ID:* ${r.id} | *Status:* ${r.status}\n*Date & Time:* ${fmt(r.time)}\n*Incident:* ${r.type} (${MODS[r.mod].n})\n*Priority:* ${r.p}\n*Campus & Block:* ${campusOf(r.loc)} — ${r.loc}\n*Description:* "${r.text}"\n*Reporter:* ${r.anon?'Anonymous (Identity Protected)':r.by}\n*Reporter Mobile:* ${r.anon?'Protected / Hidden':pf(r.mobile)}\n*Action Required:* ${ACT[r.mod]}`;
+const waLink=(s,m)=>`https://wa.me/91${s.ph}?text=${encodeURIComponent(m)}`;
+
+function sendNote(r){
+  S.notes.unshift({id:r.id,to:r.to,time:Date.now(),txt:`${aiSum(r)} · Priority: ${r.p}`});
+}
+function autoAssign(silent,quiet){
+  S.reports.forEach(r=>{
+    if(r.to)return;
+    r.to=S.rules[r.mod+'|'+r.type]||pick(r.mod);
+    if(quiet||r.to==='none')return;
+    sendNote(r);
+    const s=sf(r.to);
+    if(!silent&&s)setTimeout(()=>toast('AI assigned '+r.id+' to '+s.n+' and queued WhatsApp alert'),80);
+  });
+}
+
+// Seed initial resolution notes & auto-assign
+const RES_NOTES={'Water leakage':'Plumber fixed the leaking valve and verified water pressure. Thank you for reporting.','Electricity overuse':'Switched off unused lab/hall appliances and notified floor attendant.','Garbage & waste':'Housekeeping cleared the bins and sanitized the area.','Fainting or unconscious':'Campus nurse attended promptly; student rested and recovered safely.'};
+S.reports.forEach(r=>{
+  if(r.status==='Resolved'&&!r.log){
+    r.log=[{by:'P1',t:RES_NOTES[r.type]||'Issue inspected on site and resolved.',time:r.time+36e5,st:'Resolved'}];
+  }
+});
+autoAssign(true,false);
+
+/* ==================== 1. LANDING & LOGIN ==================== */
+function login(){
+  const f=S.lf,v=k=>esc(f[k]||'');
+  if(S.lstep==='form'){
+    const tabs=`<div class="tabs">${[['student','Student'],['coord','Coordinator'],['college','Admin']].map(([val,lbl])=>`<button data-act="tab" data-v="${val}" class="${S.tab===val?'on':''}">${lbl}</button>`).join('')}</div>`;
+    const back=`<button class="btn ghost sm" data-act="lback" style="margin-bottom:12px">← Back to Campus Overview</button>`;
+    if(S.tab==='coord'){
+      return `<div class="wrap">${back}<h1>CampusGuard</h1><div class="mut" style="font-weight:600;color:#0f172a">${COLLEGE_NAME}</div><p class="mut">Coordinator Portal — Sign in with campus code and assigned Coordinator ID.</p>${tabs}
+      <div class="card">
+        <label>College Code</label><input data-k="kcode" value="${v('kcode')}" placeholder="Enter college code" autocapitalize="characters">
+        <label>Coordinator ID</label><input data-k="kid" value="${v('kid')}" placeholder="Enter your Coordinator ID" autocapitalize="characters">
+        <label>Password</label><input type="password" data-k="kpw" value="${v('kpw')}" placeholder="Enter password">
+        <button class="btn" data-act="klogin">Open Coordinator Dashboard</button>
+      </div></div>`;
+    }
+    if(S.tab==='college'){
+      return `<div class="wrap">${back}<h1>CampusGuard</h1><div class="mut" style="font-weight:600;color:#0f172a">${COLLEGE_NAME}</div><p class="mut">Administration Portal — Authorized campus monitoring & governance.</p>${tabs}
+      <div class="card">
+        <label>Institution Name</label><input value="${COLLEGE_NAME}" readonly style="background:#f7f7f5!important;font-weight:600">
+        <label>College Code</label><input data-k="ccode" value="${v('ccode')}" placeholder="Enter college code" autocapitalize="characters">
+        <label>Admin Password</label><input type="password" data-k="cpass" value="${v('cpass')}" placeholder="Enter password">
+        <button class="btn" data-act="clogin">Open Administration Dashboard</button>
+      </div></div>`;
+    }
+    return `<div class="wrap">${back}<h1>CampusGuard</h1><div class="mut" style="font-weight:600;color:#0f172a">${COLLEGE_NAME}</div><p class="mut">Student Portal — Report issues safely and access 24/7 campus support.</p>${tabs}
+    <div class="card">
+      <label>College Code</label><input data-k="code" value="${v('code')}" placeholder="Enter college code" autocapitalize="characters">
+      <label>Mobile Number</label><input data-k="mobile" value="${v('mobile')}" placeholder="10-digit mobile number" inputmode="numeric" maxlength="10">
+      <label>College ID</label><input data-k="sid" value="${v('sid')}" placeholder="Enter college ID" autocapitalize="characters">
+      ${S.otp?`<label>Enter OTP</label><input data-k="otp" value="${v('otp')}" inputmode="numeric" maxlength="4"><button class="btn" data-act="verify">Verify & Enter Portal</button>`:`<button class="btn" data-act="sendotp">Send OTP</button>`}
+    </div>
+    <p class="mut">College: <b>${COLLEGE_NAME}</b></p></div>`;
+  }
+
+  const lead=Object.keys(MODS).map(k=>S.staff.find(s=>s.m===k)).filter(Boolean);
+  return `<div class="wrap wide land">
+    <div class="ltop">
+      <div class="row" style="gap:10px">
+        <span style="font-size:24px">🛡️</span>
+        <div><b style="font-size:16px">CampusGuard</b> <span class="tag" style="margin-left:6px">${COLLEGE_NAME}</span></div>
+      </div>
+    </div>
+
+    <div class="lh">
+      <span class="eyebrow">🏛️ ${COLLEGE_NAME} · Official Safety & Sustainability System</span>
+      <h1>Every campus concern reported in 30 seconds, routed by AI, and resolved with accountability.</h1>
+      <p>A unified platform for students, response coordinators, and administration at ${COLLEGE_NAME} to handle safety, wellbeing, medical emergencies, and green campus upkeep.</p>
+      <div class="row" style="margin-top:22px;gap:10px">
+        <button class="btn" style="width:auto;background:#fff;color:#0f172a;padding:12px 20px" data-act="lformtab" data-v="student">🎓 Student Login</button>
+        <button class="btn ghost" style="width:auto;background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3);padding:12px 20px" data-act="lformtab" data-v="college">🏫 Administration Login</button>
+        <button class="btn ghost" style="width:auto;background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3);padding:12px 20px" data-act="lformtab" data-v="coord">🧑‍💼 Coordinator Login</button>
+      </div>
+      <div class="lmetrics">
+        <div><b>24/7 SOS</b><span>Live location & trusted alerts</span></div>
+        <div><b>AI Triage</b><span>Automatic priority & workload split</span></div>
+        <div><b>5 Wings</b><span>Security, Women’s Cell, Medical, Wellbeing, Green</span></div>
+        <div><b>Direct Call</b><span>Verified coordinator contact & WhatsApp</span></div>
+      </div>
+    </div>
+
+    <div class="sec">How CampusGuard Works</div>
+    <div class="g4">
+      ${[
+        ['1. Report in 30s','Choose a category, block, and issue. Attach a photo or toggle anonymous reporting anytime.'],
+        ['2. AI Priority Triage','AI evaluates urgency (High, Medium, Low) and detects English, Telugu, and Hindi keywords.'],
+        ['3. Balanced Routing','Cases route automatically to the least-busy coordinator in the relevant campus wing.'],
+        ['4. Track & Resolve','Coordinators receive structured WhatsApp alerts and send live updates back to the student.']
+      ].map((s,i)=>`<div class="card step"><b class="n">${i+1}</b><br><b>${s[0]}</b><p class="mut" style="margin:6px 0 0">${s[1]}</p></div>`).join('')}
+    </div>
+
+    <div class="sec">Active Response Wings at ${COLLEGE_NAME}</div>
+    <div class="g3l">
+      ${Object.values(MODS).map(m=>`<div class="card" style="padding:14px"><div class="row" style="flex-wrap:nowrap"><span class="chipi" style="--c:${m.c}">${m.ic}</span><div><b>${m.n}</b><div class="mut">${m.s}</div></div></div></div>`).join('')}
+    </div>
+
+    
+  </div>`;
+}
+
+/* ==================== 2. STUDENT APPLICATION ==================== */
+const studentAvatar=(u,cls="")=>u.photo?`<div class="av2 ${cls}"><img src="${u.photo}" alt="${esc(u.name)}"></div>`:`<div class="av2 ${cls}">${esc((u.name||'S')[0].toUpperCase())}</div>`;
+
+function studentHeader(titleHtml){
+  const u=S.user,unread=S.notifications.filter(n=>n.unread).length;
+  return `<div class="top" style="gap:8px">
+    <div class="row" style="flex-wrap:nowrap;gap:10px;min-width:0">
+      <button class="iconbtn" data-act="toggleMenu" aria-label="Navigation Menu" title="Menu">☰</button>
+      <div data-act="go" data-v="profile" style="cursor:pointer">${studentAvatar(u,"sm")}</div>
+      <div style="min-width:0">${titleHtml}</div>
+    </div>
+    <div class="row" style="flex-wrap:nowrap;gap:6px">
+      <button class="btn sm" data-act="quickReport" style="padding:8px 11px;font-size:12.5px">+ Report</button>
+      <button class="iconbtn" data-act="toggleNotif" aria-label="Notifications" title="Notifications">🔔${unread?`<span class="nbadge">${unread}</span>`:''}</button>
+    </div>
+  </div>
+  ${S.notifOpen?notifPanel():''}
+  ${S.menuOpen?studentDrawer():''}`;
+}
+
+function notifPanel(){
+  const unread=S.notifications.filter(n=>n.unread).length;
+  return `<div class="notif-pop">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <b>🔔 Notifications (${unread} unread)</b>
+      <div class="row">
+        ${unread?`<button class="btn ghost sm" style="padding:4px 9px;font-size:12px" data-act="readAllNotif">Mark all read</button>`:''}
+        <button class="btn ghost sm" style="padding:4px 9px;font-size:12px" data-act="toggleNotif">✕</button>
+      </div>
+    </div>
+    ${S.notifications.map(n=>`<div class="nitem ${n.unread?'unread':''}" data-act="readNotif" data-v="${n.id}" style="cursor:pointer">
+      <div class="row" style="justify-content:space-between"><span class="tag">${esc(n.type)}</span><span class="mut" style="font-size:11.5px">${fmt(n.time)}</span></div>
+      <b style="display:block;margin-top:4px;font-size:13.5px">${esc(n.title)}</b>
+      <div class="mut" style="font-size:12.5px">${esc(n.body)}</div>
+      <div class="row" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn sm ${n.unread?'':'ghost'}" style="padding:4px 12px;font-size:12px" data-act="okayNotif" data-v="${n.id}">Okay</button>
+      </div>
+    </div>`).join('')}
+  </div>`;
+}
+
+function studentDrawer(){
+  const u=S.user;
+  const links=[
+    ['home','🏠','Home'],
+    ['quickReport','📝','Report an Issue'],
+    ['mine','📋','My Reports'],
+    ['sos','🚨','Emergency SOS'],
+    ['walk','🚶','Safe Walk'],
+    ['call','📞','Safe Call'],
+    ['aid','🩹','First Aid Guide'],
+    ['care','📞','Helplines'],
+    ['profile','👤','Student Profile']
+  ];
+  return `<div class="drawer-bg" data-act="closeDrawer">
+    <div class="drawer" onclick="event.stopPropagation()">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row" style="flex-wrap:nowrap">
+          ${studentAvatar(u,"sm")}
+          <div><b>${esc(u.name)}</b><div class="mut" style="font-size:12px">${esc(u.year)}</div></div>
+        </div>
+        <button class="iconbtn" style="width:34px;height:34px" data-act="toggleMenu">✕</button>
+      </div>
+      <div class="mut" style="font-size:12px;padding:4px 8px 10px;border-bottom:1px solid #ecebe6;margin-bottom:6px">${esc(u.college)}</div>
+      ${links.map(l=>`<button class="${S.view===l[0]?'on':''}" data-act="${l[0]==='quickReport'?'quickReport':'go'}" data-v="${l[0]}"><span>${l[1]}</span>${l[2]}</button>`).join('')}
+      <div style="margin-top:auto;padding-top:12px;border-top:1px solid #ecebe6">
+        <button style="color:#b91c1c" data-act="logout"><span>🚪</span>Log Out</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function home(){
+  const u=S.user,R=S.reports,done=Math.round(R.filter(r=>r.status==='Resolved').length/R.length*100);
+  const h=new Date().getHours(),gr=h<12?'Good morning':h<17?'Good afternoon':'Good evening';
+  const myReports=R.filter(r=>r.by===u.name||r.mobile===u.mobile);
+  const last=myReports[0],ls=last&&sf(last.to);
+
+  const ban=(S.ann&&!S.annDismissed?`<div class="card note"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:nowrap"><div style="min-width:0">📢 <b>${esc(S.college.name)}</b><div style="font-size:13.5px;margin-top:2px">${esc(S.ann.text)}</div></div><button class="btn sm" style="padding:6px 13px;font-size:12.5px;flex:none" data-act="okayAnn">Okay</button></div></div>`:'');
+
+  return `<div class="wrap">
+    ${studentHeader(`<div class="mut" style="font-size:12px">${gr}</div><h2 style="font-size:22px;line-height:1.1">${esc(u.name)}</h2>`)}
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><b>${esc(S.college.name)}</b><div class="mut">${done}% of campus reports resolved</div></div>
+        <button class="btn ghost sm" data-act="go" data-v="profile" style="font-size:12px;padding:5px 10px">Profile ›</button>
+      </div>
+      <div class="pbar"><i style="width:${done}%"></i></div>
+    </div>
+    ${ban}
+    <button class="sosl" data-act="go" data-v="sos"><span class="ring">🚨</span><span><b>Emergency SOS</b><small>Alert trusted contacts & campus security with live location</small></span></button>
+
+    <div class="row" style="justify-content:space-between;margin:18px 2px 10px">
+      <div class="sec" style="margin:0">Report an Issue</div>
+      <button class="btn sm" data-act="quickReport" style="padding:5px 11px;font-size:12px">Start New Report →</button>
+    </div>
+    ${Object.entries(MODS).map(([k,m])=>`<button class="sr" style="--c:${m.c}" data-act="mod" data-v="${k}"><span class="chipi">${m.ic}</span><span style="flex:1"><b>${m.n}</b><small>${m.s}</small></span><span class="chev">›</span></button>`).join('')}
+
+    <div class="sec">Safety & Support Tools</div>
+    <div class="g4s">
+      <button class="tq" data-act="go" data-v="walk"><span>🚶</span>Safe Walk</button>
+      <button class="tq" data-act="go" data-v="call"><span>📞</span>Safe Call</button>
+      <button class="tq" data-act="go" data-v="aid"><span>🩹</span>First Aid</button>
+      <button class="tq" data-act="go" data-v="care"><span>🆘</span>Helplines</button>
+    </div>
+
+    ${last?`<div class="sec">Your Latest Report</div><div class="card"><div class="row" style="justify-content:space-between"><b>${esc(last.type)}</b><span class="tag ${last.status==='Resolved'?'Low':''}">${last.status}</span></div><div class="mut">${MODS[last.mod].n} · ${esc(last.loc)} · ${fmt(last.time)}</div>${ls?`<div class="asg"><div class="av2 sm">${esc(ls.n[0])}</div><div style="flex:1"><div class="mut" style="font-size:12px">Assigned Coordinator</div><b>${esc(ls.n)}</b><div class="mut">${pf(ls.ph)}</div></div><a class="btn ghost sm" href="tel:${ls.ph}">Call</a></div>`:''}</div>`:''}
+  </div>`;
+}
+
+function profile(){
+  const u=S.user||DEFAULT_STUDENT;
+  const myCount=S.reports.filter(r=>r.by===u.name||r.mobile===u.mobile).length;
+  const field=(label,key,type='text',placeholder='')=>`<div><label for="edit_${key}">${label}</label><input id="edit_${key}" type="${type}" value="${esc(u[key]||'')}" placeholder="${placeholder}" autocomplete="${key==='email'?'email':key==='mobile'?'tel':'on'}"></div>`;
+  return `<div class="wrap profile-wrap">
+    ${studentHeader(`<div class="mut" style="font-size:12px">ACCOUNT & PREFERENCES</div><h2 style="font-size:23px">Student Profile</h2>`)}
+    <div class="profile-hero">
+      <div class="profile-hero-top"><span class="profile-kicker">CAMPUSGUARD · STUDENT</span><span class="profile-status">● Active profile</span></div>
+      ${studentAvatar(u,"lg")}
+      <h2>${esc(u.name)}</h2><p>${esc(u.department||'Department not added')} · ${esc(u.year||'Year not added')}</p>
+      <label class="btn ghost sm photo-edit" style="display:inline-block;cursor:pointer"><input type="file" accept="image/*" id="profPhoto" style="display:none">↥ Update profile photo</label>
+    </div>
+    <div class="profile-stats"><div><b>${myCount}</b><span>Reports submitted</span></div><div><b>${esc(u.year||'—')}</b><span>Academic year</span></div><div><b>${esc(u.sid&&u.sid!=='Not Available'?u.sid:'—')}</b><span>Student ID</span></div></div>
+    <div class="card profile-details">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:14px"><div><h3>Personal & academic details</h3><div class="mut">Keep your contact information up to date</div></div>${S.profileEditing?'':`<button class="btn sm" data-act="editProfile">✎ Edit profile</button>`}</div>
+      ${S.profileEditing?`<div class="profile-form">${field('Full name','name')}${field('Email address','email','email','name@example.com')}${field('Mobile number','mobile','tel','10-digit mobile number')}${field('College / university','college')}${field('Student ID / Roll number','sid','text','Enter your student ID')}<div><label for="edit_department">Department</label><select id="edit_department"><option ${u.department==='Computer Science and Engineering'?'selected':''}>Computer Science and Engineering</option><option ${u.department==='Information Technology'?'selected':''}>Information Technology</option><option ${u.department==='Electronics and Communication Engineering'?'selected':''}>Electronics and Communication Engineering</option><option ${u.department==='Electrical and Electronics Engineering'?'selected':''}>Electrical and Electronics Engineering</option><option ${u.department==='Mechanical Engineering'?'selected':''}>Mechanical Engineering</option><option ${u.department==='Civil Engineering'?'selected':''}>Civil Engineering</option><option ${u.department==='Other'?'selected':''}>Other</option></select></div><div><label for="edit_year">Academic year</label><select id="edit_year">${['1st Year','2nd Year','3rd Year','4th Year','Postgraduate'].map(y=>`<option ${u.year===y?'selected':''}>${y}</option>`).join('')}</select></div>${field('Home address','address','text','Area, city')}${field('Emergency contact number','emergencyContact','tel','10-digit contact number')}</div><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn ghost sm" data-act="cancelProfile">Cancel</button><button class="btn sm" data-act="saveProfile">Save changes</button></div>`:`
+      <div class="profile-info"><div><span>Full name</span><b>${esc(u.name)}</b></div><div><span>Email address</span><b>${esc(u.email||'Not added yet')}</b></div><div><span>Mobile number</span><b>${pf(u.mobile)}</b></div><div><span>College</span><b>${esc(u.college)}</b></div><div><span>Student ID</span><b>${esc(u.sid||'Not added')}</b></div><div><span>Department</span><b>${esc(u.department||'Not added')}</b></div><div><span>Academic year</span><b>${esc(u.year||'Not added')}</b></div><div><span>Home address</span><b>${esc(u.address||'Not added')}</b></div><div><span>Emergency contact</span><b>${esc(u.emergencyContact||'Not added')}</b></div></div>`}
+    </div>
+    <div class="card"><h3>Privacy & quick preferences</h3><div class="trow"><div><b>Default anonymous reporting</b><div class="mut">Hide your name unless you choose to share</div></div><input type="checkbox" class="sw" data-act="anond" ${S.anonDefault?'checked':''}></div><div class="trow"><div><b>Live SOS location sharing</b><div class="mut">Continuous GPS updates during SOS</div></div><input type="checkbox" class="sw" data-act="live" ${S.live?'checked':''}></div></div>
+    <button class="btn ghost" data-act="logout">Log out</button>
+  </div>`;
+}
+
+const aih=(m,d)=>!d.text||d.text.trim().length<10?"🤖 AI triage appears automatically as you describe the issue.":(t=>`🤖 AI reads this as <span class="tag ${t.p}">${t.p} priority</span> <span class="tag">${t.tag}</span><br><span class="mut">Routes to: ${MODS[m].to}</span>`)(triage(m,d.type||"",d.text));
+const pct=d=>33+(d.type?33:0)+(d.text&&d.text.trim().length>=10?34:0);
+
+function form(){
+  const m=MODS[S.mod],d=S.draft;
+  if(d.anon===undefined)d.anon=!!S.anonDefault;
+  return `<div class="wrap">
+    <div class="fh">
+      <div class="row" style="justify-content:space-between"><button class="btn ghost sm" data-act="go" data-v="home">← Back</button><span style="font-size:28px">${m.ic}</span></div>
+      <h2 style="margin-top:10px">${m.n}</h2>
+      <div class="mut">Goes directly to: <b>${m.to}</b> · ${COLLEGE_NAME}</div>
+      <div class="pgb"><div id="pg" style="width:${pct(d)}%"></div></div>
+    </div>
+    ${S.mod==='medical'?`<div class="card" style="background:#fef2f2;border-color:#fecaca"><b class="u">Life-threatening emergency? Call 108 first, then submit report.</b><div style="margin-top:8px"><a class="btn sm red" href="tel:108">📞 Call Ambulance 108</a></div></div>`:''}
+    <h3>1. Switch Category (if needed)</h3>
+    <div class="chips">${Object.entries(MODS).map(([k,x])=>`<button class="chip ${S.mod===k?'on':''}" data-act="mod" data-v="${k}">${x.ic} ${x.n}</button>`).join('')}</div>
+    <h3>2. What happened?</h3>
+    <div class="g3">${m.types.map(t=>`<button class="big ${d.type===t?"on":""}" data-act="type" data-v="${esc(t)}"><i>${TI[t]||"•"}</i>${t}</button>`).join("")}</div>
+    <h3>3. Campus & Block Location</h3>
+    <div class="chips">${LOCS.map(l=>`<button class="chip ${d.loc===l?"on":""}" data-act="loc" data-v="${l}">${l} <span style="opacity:.7;font-size:11px">(${campusOf(l).split(' ')[0]})</span></button>`).join("")}</div>
+    <h3>4. Describe the issue</h3>
+    <textarea rows="4" data-d="text" placeholder="Describe clearly what happened, when, and any helpful details...">${esc(d.text||"")}</textarea>
+    <div class="aip" id="aib">${aih(S.mod,d)}</div>
+    <label class="drop"><input type="file" accept="image/*" id="ph"><span id="pv">${d.photo?`<img class="photo" src="${d.photo}" alt="Incident photo"><br>Tap to change photo`:"📷 Add Photo Evidence (optional)"}</span></label>
+    <div class="card trow"><div><b>Report Anonymously</b><div class="mut">Your name and mobile number stay hidden from staff</div></div><input type="checkbox" class="sw" data-d="anon" ${d.anon?"checked":""}></div>
+    <button class="btn" data-act="submit">Submit Report</button>
+  </div>`;
+}
+
+const confView=()=>{
+  const r=S.reports.find(x=>x.id===S.conf),s=sf(r.to),sla={High:'within 1 hour',Medium:'within 6 hours',Low:'within 24 hours'}[r.p],ld=s?cnt(s.id):0;
+  return `<div class="wrap">
+    <div class="cf"><div class="okc">✓</div><h2>Report Submitted</h2><p class="mut">Ref ${r.id} · ${esc(r.type)} · ${campusOf(r.loc)} — ${esc(r.loc)}</p></div>
+    <div class="card"><div class="eb">ASSIGNED COORDINATOR</div>
+      ${s?`<div style="font-family:'Instrument Serif',serif;font-size:28px">${esc(s.n)}</div><div class="mut">${esc(s.r)}</div>
+      <div class="asg" style="justify-content:space-between"><span class="mut">Direct Contact</span><b>${pf(s.ph)}</b></div>
+      <div class="row"><a class="btn sm" href="tel:${s.ph}">📞 Call Coordinator</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(s,'Hi, I submitted report '+r.id+' ('+r.type+' at '+r.loc+') on CampusGuard at '+COLLEGE_NAME+'.')}">💬 WhatsApp</a></div>
+      <p class="mut" style="margin:10px 0 0;font-size:12.5px">Auto-assigned by AI based on wing expertise and current workload (${ld} open case${ld===1?'':'s'}).</p>`:'<div class="mut">Administration has been notified.</div>'}
+    </div>
+    <div class="card">
+      <div class="stp"><i>✓</i><span>Report logged at ${COLLEGE_NAME}</span></div>
+      <div class="stp"><i>✓</i><span>AI Priority set to <span class="tag ${r.p}">${r.p}</span></span></div>
+      <div class="stp"><i>✓</i><span>${s?esc(s.n)+' alerted via WhatsApp':'Administration alerted'}</span></div>
+      <div class="stp"><i class="w">…</i><span>Target resolution: <b>${sla}</b></span></div>
+    </div>
+    <button class="btn" data-act="confclose">Track in My Reports</button>
+  </div>`;
+};
+
+function mine(){
+  if(S.conf)return confView();
+  const u=S.user;
+  const R=S.reports.filter(r=>r.by===u.name||r.mobile===u.mobile);
+  const ST=['Received','In review','Resolved'];
+  return `<div class="wrap">
+    ${studentHeader(`<h2 style="font-size:22px">My Reports</h2>`)}
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <span class="mut">${R.length} report(s) submitted</span>
+      <button class="btn sm" data-act="quickReport">+ New Report</button>
+    </div>
+    ${R.map(r=>{
+      const s=sf(r.to),i=ST.indexOf(r.status);
+      const logHtml=(r.log||[]).map(x=>{
+        const stf=sf(x.by),res=x.st==='Resolved';
+        return `<div class="ans ${res?'':'u'}"><b>${res?'✅ Resolution':'💬 Coordinator Update'}</b> · <span class="mut">${stf?esc(stf.n):'Administration'} · ${fmt(x.time)}</span><div style="margin-top:4px">${esc(x.t)}</div></div>`;
+      }).join('');
+      return `<div class="card">
+        ${r.photo?`<img class="photo" src="${r.photo}" alt="Report photo">`:''}
+        <div class="row" style="justify-content:space-between"><b>${TI[r.type]||''} ${esc(r.type)}</b><span class="tag ${r.status==='Resolved'?'Low':r.escalated?'Escalated':''}">${r.escalated&&r.status!=='Resolved'?'Escalated · ':''}${r.status}</span></div>
+        <div class="mut">${r.id} · ${MODS[r.mod].n} · ${campusOf(r.loc)} — ${esc(r.loc)} · ${fmt(r.time)}</div>
+        <p style="margin:8px 0">${esc(r.text)}</p>
+        ${logHtml}
+        ${s?`<div class="asg"><div class="av2 sm">${esc(s.n[0])}</div><div style="flex:1"><div class="mut" style="font-size:11.5px">Assigned Coordinator</div><b>${esc(s.n)}</b><div class="mut">${esc(s.r)} · ${pf(s.ph)}</div></div><a class="btn ghost sm" href="tel:${s.ph}">Call</a></div>`:''}
+        <div class="tl"><span class="d"></span><hr class="${i>0?'d':''}"><span class="${i>0?'d':''}"></span><hr class="${i>1?'d':''}"><span class="${i>1?'d':''}"></span></div>
+        <div class="tlb"><span>Received</span><span>In review</span><span>Resolved</span></div>
+        ${(r.chat||[]).length?`<div style="margin-top:10px;padding-top:8px;border-top:1px solid #f1f1ed">${r.chat.map(c=>`<div style="margin:5px 0;${c.f==='You'?'text-align:right':''}"><span class="tag">${c.f}</span> ${esc(c.t)}</div>`).join('')}<div class="row" style="flex-wrap:nowrap;margin-top:6px"><input id="rp${r.id}" placeholder="Reply to coordinator" style="margin:0"><button class="btn sm" data-act="reply" data-v="${r.id}">Send</button></div></div>`:''}
+        ${r.status==='Resolved'?`<div class="row" style="justify-content:space-between;margin-top:10px"><span class="mut">${r.rate?'Rated '+r.rate+'/5':'Rate resolution'}</span><span>${[1,2,3,4,5].map(n=>`<button style="border:0;background:none;font-size:20px;cursor:pointer;color:${(r.rate||0)>=n?'#f59e0b':'#d1d5db'}" data-act="rate" data-v="${r.id}" data-s="${n}">★</button>`).join('')}</span></div>`:''}
+      </div>`;
+    }).join('')||`<div class="card" style="text-align:center;padding:32px"><div style="font-size:38px">📭</div><p class="mut">No reports submitted yet.</p><button class="btn" data-act="quickReport">Submit Your First Report</button></div>`}
+  </div>`;
+}
+
+function sos(){
+  const l=S.last,u=S.user||DEFAULT_STUDENT;
+  return `<div class="wrap sos-page">
+    ${studentHeader(`<div class="mut sos-eyebrow">CAMPUS SAFETY CENTRE</div><h2 style="font-size:24px">Emergency assistance</h2>`)}
+    <section class="sos-intro"><div class="sos-intro-copy"><span class="sos-live-pill"><i></i> SAFETY SUPPORT</span><h1>Help is one tap away.</h1><p>Use SOS to create an in-app emergency record, share your device location and quickly reach people who can help.</p></div><div class="sos-shield" aria-hidden="true">✚</div></section>
+    <section class="sos-emergency-grid" aria-label="Emergency services">
+      <a class="sos-call-card sos-call-primary" href="tel:112"><span class="sos-call-icon">☎</span><span><b>Call 112</b><small>National emergency response</small></span><span class="sos-arrow">↗</span></a>
+      <a class="sos-call-card" href="tel:108"><span class="sos-call-icon">✚</span><span><b>Ambulance 108</b><small>Medical emergency</small></span><span class="sos-arrow">↗</span></a>
+    </section>
+    <section class="sos-action-card"><div class="sos-card-head"><div><span class="sos-step">01 · EMERGENCY ALERT</span><h3>CampusGuard SOS</h3></div><span class="sos-secure">● READY</span></div>
+      <p class="sos-muted">Press and hold for 1.5 seconds to create an SOS alert. If you are in immediate danger, call 112 directly.</p>
+      <div class="sos-orbit-wrap"><div class="sos-orbit sos-orbit-one"></div><div class="sos-orbit sos-orbit-two"></div><button id="hold" aria-label="Hold for one and a half seconds to trigger SOS"><span class="sos-button-icon">SOS</span><small>PRESS &amp; HOLD</small></button></div>
+      <div class="sos-hold-hint"><span>◷</span> Keep holding until the ring completes</div><button class="sos-secondary-trigger" data-act="fire"><span>⚡</span> Trigger SOS now</button>
+      <div class="sos-demo-note"><b>Prototype notice:</b> This version records the alert in the app. It does not automatically send SMS, place calls, or notify campus security without a connected backend.</div>
+    </section>
+    <section class="sos-location-card"><div class="sos-location-icon">⌖</div><div class="sos-location-copy"><b>Live location sharing</b><small>Allow location access to attach GPS coordinates to an SOS alert.</small></div><label class="sos-switch"><input type="checkbox" data-act="live" ${S.live?"checked":""}><span></span></label><div class="sos-location-status">${S.live?'● Live sharing enabled · updates every 5 seconds':'○ Location sharing is off'}</div></section>
+    ${l?`<section class="sos-active-card"><div class="sos-active-head"><span class="sos-active-pulse"></span><div><b>Active SOS record</b><small>Created ${fmt(l.time)}</small></div><span class="sos-active-tag">ACTIVE</span></div><p>Alert record for <b>${esc(u.name)}</b>. Listed contacts: ${esc((l.to||[]).join(", ")||"None")}.</p><a class="sos-map-link" href="https://maps.google.com/?q=${l.lat},${l.lng}" target="_blank" rel="noopener">⌖ View recorded location on map ↗</a><div class="sos-active-actions"><button class="btn red" data-act="stop">I am safe · Close alert</button><button class="btn ghost" data-act="okaySos">Acknowledge</button></div></section>`:""}
+    <section class="sos-contacts-card"><div class="sos-card-head"><div><span class="sos-step">02 · YOUR SUPPORT NETWORK</span><h3>Trusted contacts</h3></div><span class="sos-count">${S.contacts.length}/6</span></div><p class="sos-muted">Add people you trust and keep their numbers up to date.</p><div class="sos-contact-list">
+      ${S.contacts.map((c,i)=>`<div class="sos-contact-row"><div class="sos-contact-avatar">${esc((c.name||'?')[0].toUpperCase())}</div><div class="sos-contact-details"><b>${esc(c.name)}</b><small>${esc(c.rel)} · ${pf(c.ph)}</small></div><a class="sos-contact-call" href="tel:${esc(c.ph)}" aria-label="Call ${esc(c.name)}">☎</a><button class="sos-remove" data-act="delc" data-v="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`).join("")||`<div class="sos-empty"><span>♧</span><b>No trusted contacts yet</b><small>Add a parent, friend or faculty member below.</small></div>`}
+    </div><div class="sos-add-form"><label for="cn">Add a trusted contact</label><div class="sos-form-grid"><input id="cn" placeholder="Full name" autocomplete="name"><select id="cr"><option>Parent</option><option>Mother</option><option>Father</option><option>Friend</option><option>Faculty</option><option>Guardian</option></select></div><input id="cp" placeholder="10-digit mobile number" inputmode="numeric" maxlength="10" autocomplete="tel"><button class="btn" data-act="addc" ${S.contacts.length>=6?'disabled':''}>＋ Add trusted contact</button></div></section>
+    <p class="sos-footer-note">If there is immediate danger, do not wait for an in-app alert. Call <a href="tel:112">112</a> or ask someone nearby to contact emergency services.</p>
+  </div>`;
+}
+function walk(){
+  const c=S.contacts,left=S.wend?Math.max(0,Math.round((S.wend-Date.now())/1000)):0;
+  const D=[['20 sec demo',0.33],['5 min',5],['15 min',15],['30 min',30]];
+  const curDur=S.wd||5;
+  return `<div class="wrap">
+    ${studentHeader(`<h2 style="font-size:22px">🚶 Safe Walk</h2>`)}
+    ${S.wend?`<div class="card" style="text-align:center"><div class="mut">${esc(S.wc)} is monitoring your walk</div><div id="wt" style="font-size:52px;font-weight:700;margin:8px 0">${mmss(left)}</div><div class="mut">Tap below once you reach safely. If the timer expires, an SOS alert goes to your contact and campus security.</div><button class="btn" data-act="wend" style="margin-top:12px">I Have Arrived Safely</button><button class="btn ghost" data-act="wadd" style="margin-top:8px">+5 Minutes</button></div>`
+    :c.length?`<div class="card">
+      <label>Who should follow your walk?</label>
+      <select id="wcs">${c.map(x=>`<option>${esc(x.name)}</option>`).join('')}</select>
+      <label>Choose preset duration</label>
+      <div class="chips">${D.map(d=>`<button class="chip ${curDur===d[1]?'on':''}" data-act="wdur" data-v="${d[1]}">${d[0]}</button>`).join('')}</div>
+      <label>Or enter custom time (minutes)</label>
+      <div class="row" style="flex-wrap:nowrap;margin-bottom:10px">
+        <input id="wcust" type="number" min="1" max="240" placeholder="e.g. 12" value="${!D.some(d=>d[1]===curDur)?curDur:''}" style="margin:0;flex:1">
+        <button class="btn ghost sm" data-act="wsetcust">Set Time</button>
+      </div>
+      <div class="mut" style="margin-bottom:10px">Selected duration: <b>${curDur===0.33?'20 seconds (Demo)':curDur+' minute'+(curDur===1?'':'s')}</b></div>
+      <button class="btn" data-act="wstart">Start Safe Walk Timer</button>
+    </div>`
+    :`<div class="card" style="text-align:center"><p class="mut">Add a trusted contact first.</p><button class="btn" data-act="go" data-v="sos">Add Trusted Contact</button></div>`}
+  </div>`;
+}
+
+function triggerFriendSafeCallAlert(callerName){
+  const u=S.user||DEFAULT_STUDENT;
+  const targets=S.contacts.length?S.contacts:[{name:"Campus Security",ph:"9848011111",rel:"Security"}];
+  const msg=`⚠️ Safe Call Alert: ${u.name} (${pf(u.mobile)}) triggered a Safe Call (${callerName}) at ${COLLEGE_NAME} and may need help.`;
+  S.callAlertLog={time:Date.now(),to:targets.map(c=>c.name),msg,firstPh:targets[0]?.ph||""};
+  S.sos.unshift({
+    id:"SC"+Date.now()%1e5,time:Date.now(),upd:Date.now(),
+    name:u.name+" (Safe Call Alert)",sid:u.sid,mobile:u.mobile,
+    lat:17.3457,lng:78.7214,to:targets.map(c=>c.name),status:"Active"
+  });
+  S.notifications.unshift({
+    id:"N"+Date.now(),type:"Safety Alert",title:"Safe Call Friend Alert Sent",
+    body:`Notified ${targets.map(c=>c.name).join(", ")} that ${u.name} may need assistance.`,
+    time:Date.now(),unread:true
+  });
+}
+
+function call(){
+  const cs=S.callState,nm=esc(S.callCaller||'Mom'),del=S.callDelay||5;
+  if(cs==='ring'){
+    return `<div class="callscr">
+      <div style="color:#94a3b8;font-size:14px;letter-spacing:.08em;text-transform:uppercase">Incoming Call</div>
+      <h1 style="font-size:44px;color:#fff;margin:6px 0">${nm}</h1>
+      <div style="color:#cbd5e1">Mobile · ${COLLEGE_NAME}</div>
+      ${S.callAlertFriends?`<div class="tag Low" style="margin-top:12px">🔔 Friend alert sent to ${S.contacts.length} contact(s)</div>`:''}
+      <div class="cbs">
+        <button class="cb" style="background:#dc2626" data-act="cdec" aria-label="Decline Call">✖</button>
+        <button class="cb" style="background:#16a34a" data-act="cacc" aria-label="Accept Call">📞</button>
+      </div>
+    </div>`;
+  }
+  if(cs==='talk'){
+    return `<div class="callscr">
+      <div style="color:#94a3b8;font-size:14px">Connected with</div>
+      <h1 style="font-size:42px;color:#fff;margin:4px 0">${nm}</h1>
+      <div id="ct" style="font-size:24px;font-weight:600;color:#a5f3fc">00:00</div>
+      <p style="color:#cbd5e1;max-width:300px;margin-top:14px">Speak calmly: “Yes, I am on my way right now.” Walk steadily toward a crowded area or security post.</p>
+      <button class="cb" style="background:#dc2626;margin-top:44px" data-act="cend" aria-label="End Call">✖</button>
+    </div>`;
+  }
+
+  const delays=[5,10,15,30];
+  return `<div class="wrap">
+    ${studentHeader(`<h2 style="font-size:22px">📞 Safe Call</h2>`)}
+    ${S.callAlertLog?`<div class="card sosrow">
+      <b>🚨 Friend Alert Sent (${fmt(S.callAlertLog.time)})</b>
+      <div class="mut">Notified: ${esc(S.callAlertLog.to.join(", "))}</div>
+      <p style="font-size:13px;margin:6px 0">${esc(S.callAlertLog.msg)}</p>
+      <div class="row">
+        ${S.callAlertLog.firstPh?`<a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink({ph:S.callAlertLog.firstPh},S.callAlertLog.msg)}">Share via WhatsApp</a>`:''}
+        <button class="btn sm" data-act="clearCallAlert">Okay</button>
+      </div>
+    </div>`:''}
+
+    <div class="card">
+      ${cs==='wait'?`<div style="text-align:center;padding:12px 0">
+        <div style="font-size:36px">📲</div>
+        <h3 style="margin-top:6px">Incoming call from "${nm}" in ${del} seconds...</h3>
+        <p class="mut">Keep this screen open. When it rings, answer to excuse yourself safely.</p>
+        <button class="btn ghost sm" data-act="cend">Cancel Timer</button>
+      </div>`:`
+        <h3>Schedule a Fake Incoming Call</h3>
+        <div class="mut" style="margin-bottom:10px">Receive a realistic incoming call to step away safely from an uncomfortable situation.</div>
+
+        <label>Caller Name (displayed when phone rings)</label>
+        <input id="cnm" value="${nm}" placeholder="Enter caller name (e.g. Mom, Dad, Best Friend)">
+        ${S.contacts.length?`<div class="chips" style="margin-top:2px">${S.contacts.map(c=>`<button class="chip ${S.callCaller===c.name?'on':''}" data-act="pickCaller" data-v="${esc(c.name)}">${esc(c.name)}</button>`).join('')}</div>`:''}
+
+        <label>Ring After (Delay Timer)</label>
+        <div class="chips">${delays.map(d=>`<button class="chip ${del===d?'on':''}" data-act="cdel" data-v="${d}">${d} seconds</button>`).join('')}</div>
+        <div class="row" style="flex-wrap:nowrap;margin-bottom:10px">
+          <input id="ccustdel" type="number" min="1" max="300" placeholder="Custom seconds (e.g. 20)" style="margin:0;flex:1">
+          <button class="btn ghost sm" data-act="csetdel">Set Delay</button>
+        </div>
+
+        <div class="trow" style="background:#f7f7f5;padding:10px 12px;border-radius:12px;margin:8px 0 12px">
+          <div>
+            <b>Alert my friends automatically</b>
+            <div class="mut" style="font-size:12.5px">Send an alert to your friends that you may need help when Safe Call triggers</div>
+          </div>
+          <input type="checkbox" class="sw" data-act="calerttog" ${S.callAlertFriends?'checked':''}>
+        </div>
+
+        <button class="btn" data-act="cstart">📞 Start Safe Call (${del}s)</button>
+      `}
+    </div>
+
+    <div class="card">
+      <h3>👥 My Friends & Emergency Contacts (${S.contacts.length}/6)</h3>
+      <div class="mut" style="margin-bottom:8px">Add friends here to select them as caller names or send them automatic alerts.</div>
+      ${S.contacts.map((c,i)=>`<div class="trow">
+        <span><b>${esc(c.name)}</b> <span class="tag">${esc(c.rel)}</span><br><span class="mut">${pf(c.ph)}</span></span>
+        <div class="row">
+          <button class="btn ghost sm" data-act="pickCaller" data-v="${esc(c.name)}">Use Name</button>
+          <button class="btn ghost sm" data-act="delc" data-v="${i}">Remove</button>
+        </div>
+      </div>`).join("")||`<div class="mut">No friends added yet.</div>`}
+      <hr style="border:0;border-top:1px solid #ecebe6;margin:12px 0">
+      <input id="fnm" placeholder="Friend's Name">
+      <input id="fph" placeholder="10-digit Mobile Number" inputmode="numeric" maxlength="10">
+      <button class="btn ghost" data-act="addfriend">+ Add Friend Contact</button>
+    </div>
+  </div>`;
+}
+
+function tick(){
+  clearInterval(S.wi);
+  S.wi=setInterval(()=>{
+    if(!S.wend)return clearInterval(S.wi);
+    const l=Math.round((S.wend-Date.now())/1000),el=document.getElementById('wt');
+    if(el)el.textContent=mmss(Math.max(0,l));
+    if(l<=0){
+      S.sos.unshift({id:'W'+Date.now()%1e5,time:Date.now(),upd:Date.now(),name:S.user.name+' (Safe Walk Timer Expired)',sid:S.user.sid,mobile:S.user.mobile,lat:17.3457,lng:78.7214,to:[S.wc],status:'Active'});
+      S.wend=0;clearInterval(S.wi);toast('Safe Walk timer expired! Alert sent to '+S.wc+' and campus security');
+      if(S.view==='walk')render();
+    }
+  },1000);
+}
+
+const FA=[
+  ['🫀','Cardiac arrest (CPR)','Call 108 now',['Shout for help. Check response and breathing for up to 10 seconds.','Call 108 or 112 and send someone for an AED.','Place the heel of your hand on the centre of the chest. Push hard and fast, 5–6 cm deep, 100–120 compressions/min.','Use an AED as soon as available and follow voice prompts.'],'Do not stop compressions unnecessarily or give water.'],
+  ['🩸','Severe bleeding','Call 108 if heavy',['Press firmly on the wound with a clean cloth.','If blood soaks through, place another cloth on top without removing the first.','Raise the injured limb if no fracture is suspected and bandage firmly.'],'Do not remove embedded objects.'],
+  ['🔥','Burns','Cool for 20 min',['Move away from heat source and remove watches/rings before swelling.','Run cool water over the burn for 20 minutes.','Cover loosely with clean non-fluffy cloth or cling film.'],'Never apply ice, butter, oil, or toothpaste.'],
+  ['😵','Fainting','Usually passes',['Lay the person flat and elevate legs about 30 cm.','Loosen tight clothing and ensure fresh air.','If not awake within 1 minute, place in recovery position and call 108.'],'Do not give fluids until fully alert.'],
+  ['⚡','Seizure','Call if over 5 min',['Clear hard/sharp objects nearby and cushion the head.','Loosen tight neckwear and time the episode.','Turn onto side once movements stop.'],'Do not restrain movements or put anything in the mouth.'],
+  ['🐍','Snake bite','Hospital immediately',['Keep the person calm and completely still; immobilize bitten limb at heart level.','Remove rings/tight items and transport immediately to hospital with anti-venom.'],'Never cut, suck, apply ice, or tie a tight tourniquet.']
+];
+
+function aid(){
+  return `<div class="wrap">
+    ${studentHeader(`<h2 style="font-size:22px">🩹 First Aid Guide</h2>`)}
+    <div class="card" style="background:#0f172a;color:#fff"><b>Medical emergency? Call before reading.</b><div class="row" style="margin-top:10px"><a class="btn sm red" href="tel:108">📞 Ambulance 108</a><a class="btn sm" style="background:#fff;color:#0f172a" href="tel:112">Emergency 112</a></div></div>
+    <div class="card"><b>🚑 ${COLLEGE_NAME} Medical Team</b><div style="margin-top:6px">${team('medical').map(s=>`<a class="call" href="tel:${s.ph}">📞 ${esc(s.n)} · ${pf(s.ph)}</a>`).join('')}</div><button class="btn sm" data-act="mod" data-v="medical" style="margin-top:8px">Report Medical Emergency</button></div>
+    <input placeholder="Search: CPR, burn, bleeding, fainting..." oninput="const v=this.value.toLowerCase();document.querySelectorAll('.fa').forEach(e=>e.style.display=e.dataset.k.includes(v)?'':'none')">
+    ${FA.map(f=>`<details class="fa" data-k="${esc((f[1]+' '+f[3].join(' ')).toLowerCase())}"><summary><span class="fi">${f[0]}</span><span><b>${f[1]}</b><small class="${f[2].includes('108')?'u':''}">${f[2]}</small></span></summary><ol>${f[3].map(x=>`<li>${x}</li>`).join('')}</ol><div class="dont"><b>Avoid:</b> ${f[4]}</div></details>`).join('')}
+  </div>`;
+}
+
+const SLOTS=['Tomorrow 11:00 AM','Tomorrow 3:00 PM','Friday 10:30 AM'];
+function care(){
+  const HL=[['Women Helpline','181'],['Tele-MANAS Mental Health','14416'],['National Anti-Ragging Helpline','1800-180-5522'],['Cyber Crime Helpline','1930']];
+  return `<div class="wrap">
+    ${studentHeader(`<h2 style="font-size:22px">Help & Helplines</h2>`)}
+    <div class="g4s" style="margin-bottom:12px"><a class="cb2" href="tel:108"><b>108</b><span>Ambulance</span></a><a class="cb2" href="tel:112"><b>112</b><span>National Emergency</span></a></div>
+    <div class="sec">${COLLEGE_NAME} Coordinators</div>
+    ${Object.entries(MODS).map(([k,m])=>`<div class="card" style="--c:${m.c}"><div class="row" style="gap:10px;margin-bottom:6px;flex-wrap:nowrap"><span class="chipi">${m.ic}</span><b>${m.n}</b></div>${team(k).map(s=>`<div class="pr"><div class="av2 sm">${esc(s.n[0])}</div><div style="flex:1"><b>${esc(s.n)}</b><div class="mut">${esc(s.r)} · ${pf(s.ph)}</div></div><a class="btn sm" href="tel:${s.ph}">Call</a></div>`).join('')}</div>`).join('')}
+    <div class="sec">Confidential Counselling</div>
+    <div class="card"><b>💙 Book a Counselling Session</b><div class="mut">Confidential appointment with student counsellor.</div>${S.book?`<p><b>Booked: ${esc(S.book)}</b></p><button class="btn ghost sm" data-act="unbook">Cancel Slot</button>`:`<div class="chips">${SLOTS.map(s=>`<button class="chip" data-act="book" data-v="${s}">${s}</button>`).join('')}</div>`}</div>
+    <div class="sec">National Helplines</div>
+    <div class="card">${HL.map(h=>`<div class="trow"><span>${h[0]}</span><a href="tel:${h[1].replace(/\D/g,'')}" style="font-weight:700;color:#0f172a;text-decoration:none">${h[1]}</a></div>`).join('')}</div>
+  </div>`;
+}
+
+const studentNav=()=>{
+  const B=(v,i,l,cls='')=>`<button data-act="go" data-v="${v}" class="${S.view===v?'on':''} ${cls}"><i>${i}</i>${l}</button>`;
+  return `<nav class="nav">
+    ${B('home','🏠','Home')}
+    ${B('mine','📋','Reports')}
+    ${B('sos','🚨','SOS','sos-nav')}
+    ${B('profile','👤','Profile')}
+    ${B('care','📞','Helpline')}
+  </nav>`;
+};
+
+/* ==================== 3. ADMINISTRATION DASHBOARD ==================== */
+const stSel=r=>`<select data-act="status" data-v="${r.id}" style="width:auto;margin:0">${['Received','In review','Resolved'].map(s=>`<option ${r.status===s?'selected':''}>${s}</option>`).join('')}</select>`;
+const opt=(v,sel,l)=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${l}</option>`;
+const sopts=(sel,def)=>(def?opt('',sel,def):'')+S.staff.map(s=>opt(s.id,sel,esc(s.n)+' · '+esc(s.r))).join('');
+
+const sosList=()=>S.sos.map(s=>`<div class="trow">
+  <span><b>${esc(s.name)}</b> (${esc(s.sid)}) · <b>${pf(s.mobile)}</b><br>
+  <span class="mut">${fmt(s.time)} · <a href="https://maps.google.com/?q=${s.lat},${s.lng}" target="_blank" rel="noopener">Open Live Location</a> · <span class="tag ${s.status==='Active'?'High':'Low'}">${s.status}</span></span></span>
+  ${s.status==='Active'?`<button class="btn sm" data-act="ack" data-v="${s.id}">Mark Handled</button>`:''}
+</div>`).join('')||'<div class="mut">No active SOS alerts at this moment.</div>';
+
+function adminOverview(){
+  const R=S.reports,o=op(),res=R.filter(r=>r.status==='Resolved'),hi=o.filter(r=>r.p==='High'),act=S.sos.filter(s=>s.status==='Active').length;
+  const resRate=R.length?Math.round(res.length/R.length*100):0;
+
+  const campusStats=Object.entries(CAMPUSES).map(([cname,blocks])=>{
+    const cr=R.filter(r=>blocks.includes(r.loc));
+    const cd=cr.filter(r=>r.status==='Resolved').length;
+    const cp=cr.length-cd;
+    const chi=cr.filter(r=>r.p==='High'&&r.status!=='Resolved').length;
+    const score=cr.length?Math.max(40,Math.round(100-(cp*7)-(chi*10))):98;
+    return{cname,blocks,total:cr.length,resolved:cd,pending:cp,high:chi,score};
+  }).sort((a,b)=>b.total-a.total);
+
+  const blockStats=LOCS.map(loc=>{
+    const br=R.filter(r=>r.loc===loc);
+    const bd=br.filter(r=>r.status==='Resolved').length;
+    const bp=br.length-bd;
+    return{loc,campus:campusOf(loc),total:br.length,resolved:bd,pending:bp};
+  }).sort((a,b)=>b.total-a.total);
+
+  const maxBlock=Math.max(1,...blockStats.map(b=>b.total));
+  const maxCampus=Math.max(1,...campusStats.map(c=>c.total));
+  const maxMod=Math.max(1,...Object.keys(MODS).map(k=>R.filter(r=>r.mod===k).length));
+
+  const months=Array.from({length:6},(_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-(5-i));const next=new Date(d);next.setMonth(next.getMonth()+1);const rows=R.filter(r=>r.time>=d.getTime()&&r.time<next.getTime());return{m:d.toLocaleString('en',{month:'short'}),rec:rows.length,res:rows.filter(r=>r.status==='Resolved').length};});
+  const maxM=Math.max(1,...months.map(x=>x.rec));
+
+  return `
+    <div class="kpis">
+      <div class="card kpi"><b>${R.length}</b><span class="mut">Total Reports Received</span></div>
+      <div class="card kpi"><b style="color:#166534">${res.length}</b><span class="mut">Issues Resolved (${resRate}%)</span></div>
+      <div class="card kpi"><b style="color:#92400e">${o.length}</b><span class="mut">Pending Reports</span></div>
+      <div class="card kpi"><b style="color:#b91c1c">${hi.length}</b><span class="mut">High Priority Open</span></div>
+      <div class="card kpi"><b style="color:#b91c1c">${act}</b><span class="mut">Active SOS Alerts</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div><h3>🏛️ Campus-Wise Safety & Monitoring</h3><div class="mut">Highest reporting campus: <b>${campusStats[0].cname}</b> (${campusStats[0].total} reports) · Highest reporting block: <b>${blockStats[0].loc}</b> (${blockStats[0].total} reports)</div></div>
+        <span class="tag">${COLLEGE_NAME}</span>
+      </div>
+      <div class="g3l" style="margin-bottom:14px">
+        ${campusStats.map(c=>`<div class="campus-card">
+          <div class="row" style="justify-content:space-between"><b>${c.cname}</b><span class="tag ${c.score>=80?'Low':c.score>=65?'Medium':'High'}">Safety Score: ${c.score}%</span></div>
+          <div class="mut" style="font-size:12px;margin:4px 0 8px">Blocks: ${c.blocks.join(', ')}</div>
+          <div class="row" style="justify-content:space-between;font-size:13px">
+            <span>Received: <b>${c.total}</b></span>
+            <span style="color:#166534">Resolved: <b>${c.resolved}</b></span>
+            <span style="color:#92400e">Pending: <b>${c.pending}</b></span>
+          </div>
+          <div class="pbar"><i style="width:${c.total?Math.round(c.resolved/c.total*100):100}%"></i></div>
+        </div>`).join('')}
+      </div>
+      <h3>📍 Block-Wise Monitoring & Safety Status</h3>
+      <div class="block-grid">
+        ${blockStats.map(b=>`<div class="blk">
+          <div class="row" style="justify-content:space-between"><b>${b.loc}</b><span class="tag ${b.pending>=3?'High':b.pending>=1?'Medium':'Low'}">${b.pending>=3?'High Attention':b.pending>=1?b.pending+' Pending':'Clear'}</span></div>
+          <div class="mut" style="font-size:12px">${b.campus}</div>
+          <div class="mut" style="font-size:12.5px;margin-top:6px">Total: <b>${b.total}</b> · Resolved: <b>${b.resolved}</b> · Pending: <b>${b.pending}</b></div>
+        </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3>📈 Monthly Report Performance & Resolution Trend</h3>
+        <div class="mut" style="margin-bottom:8px">Received vs Resolved reports across recent months</div>
+        <svg viewBox="0 0 320 130" width="100%" role="img" aria-label="Monthly performance chart">
+          ${months.map((x,i)=>{
+            const gx=i*76+24,h1=Math.round(x.rec/maxM*85),h2=Math.round(x.res/maxM*85);
+            return `<rect x="${gx}" y="${102-h1}" width="22" height="${h1}" rx="5" fill="#0f172a"/>
+              <rect x="${gx+25}" y="${102-h2}" width="22" height="${h2}" rx="5" fill="#16a34a"/>
+              <text x="${gx+11}" y="${98-h1}" font-size="10" text-anchor="middle" fill="#0f172a" font-weight="600">${x.rec}</text>
+              <text x="${gx+36}" y="${98-h2}" font-size="10" text-anchor="middle" fill="#166534" font-weight="600">${x.res}</text>
+              <text x="${gx+23}" y="120" font-size="11" text-anchor="middle" fill="#6b7280">${x.m}</text>`;
+          }).join('')}
+        </svg>
+        <div class="row mut" style="font-size:12px;margin-top:4px"><span>⬛ Received</span><span>🟩 Resolved</span></div>
+      </div>
+
+      <div class="card">
+        <h3>📊 Campus & Wing Comparison</h3>
+        <div class="mut" style="margin-bottom:6px">Campus-wise report volume</div>
+        ${campusStats.map(c=>`<div class="bar"><span>${c.cname}</span><span><i style="--c:#0f172a;width:${c.total/maxCampus*100}%"></i></span><b>${c.total}</b></div>`).join('')}
+        <div class="mut" style="margin:12px 0 6px">Wing-wise distribution</div>
+        ${Object.entries(MODS).map(([k,m])=>{const c=R.filter(r=>r.mod===k).length;return `<div class="bar"><span>${m.ic} ${m.n}</span><span><i style="--c:${m.c};width:${c/maxMod*100}%"></i></span><b>${c}</b></div>`;}).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>📊 Block-Wise Graphical Analysis</h3>
+      <div class="mut" style="margin-bottom:8px">Total reports per block (hover/read counts on right)</div>
+      ${blockStats.map(b=>`<div class="bar"><span>${b.loc}</span><span><i style="--c:${b.pending>=3?'#b91c1c':b.pending>=1?'#d97706':'#166534'};width:${b.total/maxBlock*100}%"></i></span><b>${b.total}</b></div>`).join('')}
+    </div>
+
+    <div class="card ai">
+      <h3>🤖 AI Executive Summary — ${COLLEGE_NAME}</h3>
+      <div class="two" style="margin-top:8px">
+        <div>
+          <b style="font-size:13.5px">🚨 High-Priority & Important Incidents</b>
+          <ul style="margin:6px 0 10px;padding-left:18px;font-size:13.5px">
+            ${hi.slice(0,4).map(r=>`<li><b>${esc(r.type)}</b> at ${esc(r.loc)} (${r.id}) — assigned to ${esc(nm(r.to))}</li>`).join('')||'<li>No high-priority incidents currently open.</li>'}
+          </ul>
+        </div>
+        <div>
+          <b style="font-size:13.5px">⚡ Pending Actions & Recommendations</b>
+          <ul style="margin:6px 0 10px;padding-left:18px;font-size:13.5px">
+            <li><b>Hotspot Focus:</b> ${blockStats[0].loc} (${campusOf(blockStats[0].loc)}) leads with ${blockStats[0].total} reports (${blockStats[0].pending} pending).</li>
+            <li><b>Pending Queue:</b> ${o.length} total cases awaiting closure; ${R.filter(r=>r.escalated&&r.status!=='Resolved').length} escalated incident(s) require immediate admin follow-up.</li>
+            <li><b>Recommendation:</b> Deploy evening security check near Ground & Main gate and complete preventive plumbing audit in Hostel B.</li>
+          </ul>
+        </div>
+      </div>
+    </div>`;
+}
+
+function adminCampusStats(){
+  const R=S.reports;
+  const campuses=Object.entries(CAMPUSES).map(([name,blocks])=>{const rows=R.filter(r=>blocks.includes(r.loc));const solved=rows.filter(r=>r.status==='Resolved').length;return{name,blocks,total:rows.length,solved,open:rows.length-solved,high:rows.filter(r=>r.p==='High'&&r.status!=='Resolved').length};});
+  const max=Math.max(1,...campuses.map(c=>c.total));
+  return `<div class="section-heading"><div><div class="admin-eyebrow dark">CAMPUS PERFORMANCE</div><h2>Campus statistics</h2><p class="mut">A location-level view of reports, resolution and priority.</p></div><span class="tag">${R.length} total reports</span></div>
+  <div class="campus-stat-grid">${campuses.map((c,i)=>`<article class="campus-stat-card"><div class="campus-card-head"><span class="campus-symbol">${['🏛️','🌳','🏠'][i]||'📍'}</span><span class="tag ${c.high?'High':'Low'}">${c.high} high priority</span></div><h3>${esc(c.name)}</h3><div class="campus-total">${c.total}<small> reports</small></div><div class="campus-track"><i style="width:${c.total/max*100}%"></i></div><div class="campus-stat-foot"><span><b>${c.solved}</b> resolved</span><span><b>${c.open}</b> open</span></div><div class="mut" style="margin-top:12px">${c.blocks.join(' · ')}</div></article>`).join('')}</div>
+  <div class="card"><h3>Block-level report distribution</h3><p class="mut">Select a block to view its reports.</p>${LOCS.map(loc=>{const rows=R.filter(r=>r.loc===loc),solved=rows.filter(r=>r.status==='Resolved').length;return `<button class="block-stat-row" data-act="blockReports" data-v="${esc(loc)}"><span><b>${esc(loc)}</b><small>${campusOf(loc)}</small></span><span class="block-stat-track"><i style="width:${rows.length/Math.max(1,...LOCS.map(x=>R.filter(r=>r.loc===x).length))*100}%"></i></span><strong>${rows.length}</strong><small>${solved} resolved</small></button>`}).join('')}</div>`;
+}
+
+function adminTeam(){
+  const M=Object.entries(MODS);
+  return `
+    <div class="card ai">
+      <div class="row" style="justify-content:space-between">
+        <div><h3>⚖️ AI Auto-Assignment & Workload Balancer</h3><div class="mut">New reports automatically route to the coordinator with the fewest open cases in that wing.</div></div>
+        <button class="btn sm" data-act="rebal">Rebalance Open Cases</button>
+      </div>
+    </div>
+
+    <div class="sec">1. Response Wings & Coordinators</div>
+    ${M.map(([k,m])=>{
+      const p=team(k);
+      return `<div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>${m.ic} ${m.n}</h3><span class="tag">${p.length} Coordinator(s)</span></div>
+        ${p.map(s=>`<div class="trow">
+          <span><b>${esc(s.n)}</b> <span class="mut">· ${esc(s.r)}</span><br>
+          <span class="mut">Mobile: <b>${pf(s.ph)}</b> · Login ID: <span class="cr">${s.cid}</span></span></span>
+          <span class="row" style="flex-wrap:nowrap"><span class="tag">${cnt(s.id)} open</span><button class="btn ghost sm" data-act="rmst" data-v="${s.id}">Remove</button></span>
+        </div>`).join('')||'<div class="mut">No coordinators assigned to this wing yet.</div>'}
+      </div>`;
+    }).join('')}
+
+    <div class="sec">2. Manage Team & Wings</div>
+    <div class="two">
+      <div class="card">
+        <h3>➕ Add Coordinator</h3>
+        <input id="a5n" placeholder="Full Name (e.g. Dr. K. Ramesh)">
+        <input id="a5r" placeholder="Designation / Role">
+        <input id="a5p" placeholder="10-digit Mobile Number" inputmode="numeric" maxlength="10">
+        <select id="a5m">${M.map(([k,m])=>`<option value="${k}">${m.n}</option>`).join('')}</select>
+        <button class="btn sm" data-act="addst2">Add Coordinator</button>
+      </div>
+      <div class="card">
+        <h3>➕ Add New Response Wing</h3>
+        <div class="mut" style="margin-bottom:6px">Create custom wings such as Transport, Hostel Affairs, or Lab Safety.</div>
+        <input id="s5n" placeholder="Wing Name">
+        <input id="s5i" placeholder="Icon Emoji (e.g. 🚌)" maxlength="2">
+        <input id="s5t" placeholder="Issue types (comma separated)">
+        <button class="btn sm" data-act="addsec">Create Wing</button>
+      </div>
+    </div>
+
+    <div class="sec">3. Routing Rules (Issue → Specific Coordinator)</div>
+    <div class="card">
+      <div class="mut" style="margin-bottom:8px">Override auto-balancing by pinning specific issue types to a dedicated coordinator.</div>
+      <div class="scroll"><table>
+        <tr><th>Wing</th><th>Issue Type</th><th>Assigned Rule</th></tr>
+        ${M.map(([k,m])=>m.types.filter(t=>t!=='Other').map(t=>`<tr><td>${m.ic} ${m.n}</td><td>${esc(t)}</td><td><select data-act="pin" data-v="${k}|${esc(t)}">${sopts(S.rules[k+'|'+t]||'','AI Auto-Balance')}</select></td></tr>`).join('')).join('')}
+      </table></div>
+    </div>`;
+}
+
+function adminOps(){
+  const actSos=S.sos.filter(s=>s.status==='Active');
+  const escReports=S.reports.filter(r=>r.escalated&&r.status!=='Resolved');
+  const keyStaff=S.staff.filter(s=>['H1','W1','M2','D1'].includes(s.id));
+
+  return `
+    <div class="card sosrow">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h3>🚨 Live SOS Alerts & Emergency Monitoring</h3>
+        <span class="tag ${actSos.length?'High':'Low'}">${actSos.length} Active SOS</span>
+      </div>
+      ${sosList()}
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3>⚡ Quick Emergency Dispatch</h3>
+        <div class="mut" style="margin-bottom:8px">Direct hotline & WhatsApp dispatch for ${COLLEGE_NAME} response leads:</div>
+        ${keyStaff.map(s=>`<div class="trow">
+          <span><b>${esc(s.n)}</b><br><span class="mut">${esc(s.r)} · ${pf(s.ph)}</span></span>
+          <div class="row"><a class="btn sm" href="tel:${s.ph}">📞 Call</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(s,'🚨 URGENT DISPATCH from '+COLLEGE_NAME+' Admin Control Room. Please respond immediately.')}">WhatsApp</a></div>
+        </div>`).join('')}
+      </div>
+
+      <div class="card">
+        <h3>🛡️ Active Safety Operations & Escalations</h3>
+        <div class="trow"><span>Emergency Control Room</span><b>Ext. 100 / +91 98480 11111</b></div>
+        <div class="trow"><span>Subhadra Shakti Women’s Desk</span><b>Ext. 105 / +91 98480 66666</b></div>
+        <div class="trow"><span>Campus Medical & Ambulance</span><b>Ext. 108 / 108</b></div>
+        <div class="trow"><span>Escalated Serious Incidents</span><span class="tag ${escReports.length?'High':'Low'}">${escReports.length} Open</span></div>
+        ${escReports.map(r=>`<div class="nitem unread" style="margin-top:8px"><b>${r.id}: ${esc(r.type)} (${esc(r.loc)})</b><div class="mut">Assigned to ${esc(nm(r.to))} · Priority: ${r.p}</div></div>`).join('')}
+      </div>
+    </div>`;
+}
+
+function adminInsights(){
+  const R=S.reports,o=op();
+  const gp={};R.forEach(r=>{const k=r.loc+'|'+r.mod;(gp[k]=gp[k]||[]).push(r)});
+  const patterns=Object.entries(gp).filter(([,arr])=>arr.length>=2).sort((a,b)=>b[1].length-a[1].length);
+
+  const risk={};R.forEach(r=>{risk[r.loc]=(risk[r.loc]||0)+(r.p==='High'?3:r.p==='Medium'?2:1)});
+  const highRisk=Object.entries(risk).sort((a,b)=>b[1]-a[1]);
+
+  const g=R.filter(r=>r.mod==='green'&&r.status==='Resolved');
+  const w=g.filter(r=>r.type==='Water leakage').length,p=g.filter(r=>r.type==='Electricity overuse').length;
+  const savings=w*225+p*480;
+
+  return `
+    <div class="kpis">
+      <div class="card kpi"><b>₹${savings.toLocaleString('en-IN')}</b><span class="mut">Est. Monthly Green Savings</span></div>
+      <div class="card kpi"><b>${patterns.length}</b><span class="mut">Repeat Complaint Clusters</span></div>
+      <div class="card kpi"><b>${highRisk[0]?highRisk[0][0]:'None'}</b><span class="mut">Highest Risk Block</span></div>
+      <div class="card kpi"><b>${R.filter(r=>r.p==='High').length}</b><span class="mut">Total High-Severity Cases</span></div>
+    </div>
+
+    <div class="two">
+      <div class="card ai">
+        <h3>🔁 Repeat Complaints & Safety Patterns</h3>
+        ${patterns.map(([k,arr])=>{
+          const [loc,mod]=k.split('|');
+          return `<div class="trow"><span><b>${esc(loc)}</b> (${campusOf(loc)}) · ${MODS[mod].n}<br><span class="mut">${arr.map(x=>x.type).slice(0,3).join(', ')}</span></span><span class="tag High">${arr.length} reports</span></div>`;
+        }).join('')||'<div class="mut">No repeat patterns detected.</div>'}
+      </div>
+
+      <div class="card">
+        <h3>⚠️ High-Risk Areas & Trend Indicators</h3>
+        ${highRisk.slice(0,5).map(([loc,sc],i)=>`<div class="trow">
+          <span><b>#${i+1} ${esc(loc)}</b> <span class="mut">· ${campusOf(loc)}</span></span>
+          <span class="tag ${sc>=6?'High':sc>=3?'Medium':'Low'}">Risk Index: ${sc}</span>
+        </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🎯 Actionable Recommendations by Wing</h3>
+      ${Object.entries(MODS).map(([k,m])=>{
+        const pending=o.filter(r=>r.mod===k);
+        return `<div class="trow">
+          <span><b>${m.ic} ${m.n}</b><br><span class="mut">${ACT[k]}</span></span>
+          <span class="tag ${pending.length>=3?'High':pending.length?'Medium':'Low'}">${pending.length} pending</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+}
+
+function adminWhatsApp(){
+  return `<div class="card ai">
+    <h3>📲 Structured WhatsApp Alerts Log (${S.notes.length} Dispatched)</h3>
+    <div class="mut">Authorized Administration View — Displays structured incident dispatches including campus, block, timestamp, status, and reporter contact details (respecting student anonymity settings).</div>
+  </div>
+  ${S.notes.slice(0,15).map(n=>{
+    const r=S.reports.find(x=>x.id===n.id),s=sf(n.to);
+    if(!r||!s)return'';
+    return `<div class="wa">
+      <div class="row" style="justify-content:space-between">
+        <span><b>To Coordinator: ${esc(s.n)}</b> <span class="mut">(${esc(s.r)} · ${pf(s.ph)})</span></span>
+        <span class="row">
+          <span class="tag ${r.status==='Resolved'?'Low':r.p==='High'?'High':'Medium'}">${r.status}</span>
+          <span class="tag Low">✓✓ Sent</span>
+        </span>
+      </div>
+      <div class="bub">${esc(waMsg(r))}</div>
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink(s,waMsg(r))}">Open in WhatsApp</a>
+          <a class="btn ghost sm" href="tel:${s.ph}">📞 Call Coordinator</a>
+          ${!r.anon&&r.mobile?`<a class="btn ghost sm" href="tel:${r.mobile}">📞 Call Reporter (${pf(r.mobile)})</a>`:''}
+        </div>
+        <span class="mut">${fmt(n.time)}</span>
+      </div>
+    </div>`;
+  }).join('')}`;
+}
+
+function answerAdminChat(q){
+  const s=q.toLowerCase(),R=S.reports,o=op(),hi=o.filter(r=>r.p==='High'),res=R.filter(r=>r.status==='Resolved');
+  const locCnt={};R.forEach(r=>locCnt[r.loc]=(locCnt[r.loc]||0)+1);
+  const topBlock=Object.entries(locCnt).sort((a,b)=>b[1]-a[1])[0];
+  if(/high|urgent|priority|critical/.test(s)){
+    return `There are currently ${hi.length} open High-Priority reports:\n`+(hi.map(r=>`• ${r.id}: ${r.type} at ${r.loc} (${campusOf(r.loc)}) — assigned to ${nm(r.to)}`).join('\n')||'• None open right now.');
+  }
+  if(/block|hotspot|campus|where|most/.test(s)){
+    return `Top reporting block is ${topBlock[0]} (${campusOf(topBlock[0])}) with ${topBlock[1]} reports.\nCampus breakdown:\n`+Object.entries(CAMPUSES).map(([c,bs])=>`• ${c}: ${R.filter(r=>bs.includes(r.loc)).length} reports`).join('\n');
+  }
+  if(/sos|escalat/.test(s)){
+    const act=S.sos.filter(x=>x.status==='Active').length,escN=o.filter(r=>r.escalated).length;
+    return `Active SOS Alerts: ${act}.\nEscalated Open Reports: ${escN}.\nTotal Pending Reports: ${o.length}.`;
+  }
+  if(/resolv|rate|stat|summary|overview/.test(s)){
+    const rate=Math.round(res.length/R.length*100);
+    return `${COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${res.length} (${rate}%)\n• Pending: ${o.length}\n• High Priority Open: ${hi.length}`;
+  }
+  return `Here is the live status for ${COLLEGE_NAME}: ${R.length} total reports (${res.length} resolved, ${o.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
+}
+
+function adminChatWidget(){
+  if(!S.chatOpen)return `<button class="aibot-fab" data-act="toggleChat">🤖 Ask Admin AI</button>`;
+  const prompts=['High priority summary','Which block has most reports?','Pending SOS & escalations','Resolution rate'];
+  return `<div class="aibot-box">
+    <div class="aibot-hd"><b>🤖 CampusGuard Admin AI</b><button style="border:0;background:none;color:#fff;font-size:18px;cursor:pointer" data-act="toggleChat">✕</button></div>
+    <div class="aibot-msgs" id="aiMsgs">
+      ${S.chatMsgs.map(m=>`<div class="${m.f==='ai'?'m-ai':'m-usr'}">${esc(m.t)}</div>`).join('')}
+      <div class="chips" style="margin:4px 0 0">${prompts.map(p=>`<button class="chip" style="font-size:11.5px;padding:4px 9px" data-act="askPrompt" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+    </div>
+    <div class="aibot-in">
+      <input id="aiInp" placeholder="Ask about reports, blocks, stats..." onkeydown="if(event.key==='Enter')document.querySelector('[data-act=sendChat]').click()">
+      <button class="btn sm" data-act="sendChat">Send</button>
+    </div>
+  </div>`;
+}
+
+/* ==================== 4. COORDINATOR DASHBOARD ==================== */
+function coordDashboard(me){
+  const mine=S.reports.filter(r=>r.to===me.id);
+  const open=mine.filter(r=>r.status!=='Resolved').sort((a,b)=>(b.escalated?1:0)-(a.escalated?1:0)||(a.p==='High'?0:1)-(b.p==='High'?0:1)||b.time-a.time);
+  const done=mine.filter(r=>r.status==='Resolved');
+  const escList=mine.filter(r=>r.escalated&&r.status!=='Resolved');
+  const inRev=mine.filter(r=>r.status==='In review');
+  const hi=open.filter(r=>r.p==='High');
+  const actSos=S.sos.filter(s=>s.status==='Active').length;
+
+  const items=[
+    ['inbox','📥','Assigned Cases',open.length||''],
+    ['escalated','⚠️','Escalated Tasks',escList.length||''],
+    ['done','✅','Resolved History',done.length||''],
+    ...(me.sos?[['alerts','🚨','SOS Alerts',actSos||'']]:[]),
+    ['me','🪪','Coordinator Profile','']
+  ];
+  if(!items.some(i=>i[0]===S.pane))S.pane='inbox';
+
+  const renderCard=r=>{
+    const logHtml=(r.log||[]).map(x=>{
+      const res=x.st==='Resolved';
+      return `<div class="ans ${res?'':'u'}"><b>${res?'✅ Resolved':'💬 Progress Update'}</b> · <span class="mut">${fmt(x.time)}</span><div style="margin-top:3px">${esc(x.t)}</div></div>`;
+    }).join('');
+    return `<div class="card" style="border-left:4px solid ${r.escalated?'#b91c1c':G[r.mod][1]}">
+      <div class="row" style="justify-content:space-between">
+        <b>${TI[r.type]||''} ${esc(r.type)} · ${esc(r.loc)} <span class="mut" style="font-weight:400">(${campusOf(r.loc)})</span></b>
+        <div class="row">
+          ${r.escalated?`<span class="tag Escalated">⚠️ Escalated</span>`:''}
+          <span class="tag ${r.p}">${r.p}</span>
+          <span class="tag ${r.status==='Resolved'?'Low':''}">${r.status}</span>
+        </div>
+      </div>
+      <div class="mut">${r.id} · ${MODS[r.mod].n} · ${fmt(r.time)}</div>
+      <p style="margin:10px 0">${esc(r.text)}</p>
+      ${r.photo?`<button class="btn ghost sm" data-act="img" data-v="${r.id}" style="margin-bottom:8px">🖼️ View Attached Photo</button>`:''}
+
+      <div class="sec" style="margin:10px 0 6px">Reporter Details</div>
+      <div class="rep">
+        ${r.anon?`<span class="chipi">🕶️</span><div><b>Anonymous Reporter</b><div class="mut">Identity protected. Use anonymous message box below.</div></div>`
+        :`<div class="av2 sm">${esc(r.by[0])}</div><div><b>${esc(r.by)}</b><div class="mut">College ID: <b>${esc(r.sid)}</b> · Mobile: <b>${pf(r.mobile)}</b></div></div>
+          <a class="btn sm" href="tel:${r.mobile}">📞 Call</a>
+          <a class="btn ghost sm" target="_blank" rel="noopener" href="${waLink({ph:r.mobile},`Hi ${r.by}, this is ${me.n} (${me.r}) at ${COLLEGE_NAME} regarding your report ${r.id} (${r.type} at ${r.loc}).`)}">💬 WhatsApp</a>`}
+      </div>
+
+      ${logHtml}
+
+      ${r.status!=='Resolved'?`<div style="margin-top:12px;padding-top:12px;border-top:1px solid #f1f1ed">
+        ${r.status==='Received'?`<div class="row" style="justify-content:space-between;background:#f7f7f5;padding:9px 12px;border-radius:12px;margin-bottom:10px">
+          <span style="font-size:13px"><b>New case assigned</b> · Send quick acknowledgment to student</span>
+          <button class="btn sm" data-act="kok" data-v="${r.id}">👍 Okay</button>
+        </div>`:''}
+        <label>Coordinator Action — Progress Note / Resolution Answer</label>
+        <textarea id="ans${r.id}" rows="2" placeholder="Write action taken or progress update for the student..."></textarea>
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <button class="btn ghost sm" data-act="kupd" data-v="${r.id}">💬 Update Progress (In Review)</button>
+            <button class="btn ok sm" data-act="kres" data-v="${r.id}">✓ Mark Issue Resolved</button>
+          </div>
+          ${!r.escalated?`<button class="btn red sm" data-act="kesc" data-v="${r.id}">⚠️ Escalate Serious Incident</button>`:`<span class="mut" style="font-size:12px">Escalated to Admin & Security</span>`}
+        </div>
+      </div>`:''}
+
+      ${r.anon?`<div style="margin-top:10px">
+        ${(r.chat||[]).map(c=>`<div style="margin:4px 0"><span class="tag">${c.f}</span> ${esc(c.t)}</div>`).join('')}
+        <div class="row" style="flex-wrap:nowrap;margin-top:6px"><input id="q${r.id}" placeholder="Send anonymous follow-up question to student..." style="margin:0"><button class="btn sm" data-act="sq" data-v="${r.id}">Send</button></div>
+      </div>`:''}
+    </div>`;
+  };
+
+  let body='';
+  if(S.pane==='done'){
+    body=done.map(renderCard).join('')||'<div class="card mut">No resolved cases yet.</div>';
+  }else if(S.pane==='escalated'){
+    body=escList.map(renderCard).join('')||'<div class="card mut">No escalated incidents pending.</div>';
+  }else if(S.pane==='alerts'){
+    body=`<div class="card sosrow"><h3>🚨 Active SOS Alerts</h3>${sosList()}</div>`;
+  }else if(S.pane==='me'){
+    body=`<div class="card">
+      <div class="eb">COORDINATOR PROFILE</div>
+      <h2>${esc(me.n)}</h2>
+      <div class="mut">${esc(me.r)} · ${MODS[me.m].n} · ${COLLEGE_NAME}</div>
+      <div class="trow"><span class="mut">Coordinator ID</span><b class="cr">${me.cid}</b></div>
+      <div class="trow"><span class="mut">College Code</span><b class="cr">${S.college.code}</b></div>
+      <div class="trow"><span class="mut">Registered Mobile</span><b>${pf(me.ph)}</b></div>
+      <div class="trow"><span class="mut">Total Assigned Cases</span><b>${mine.length}</b></div>
+    </div>`;
+  }else{
+    const filtered=open.filter(r=>S.kfilter==='all'||(S.kfilter==='high'&&r.p==='High')||(S.kfilter==='review'&&r.status==='In review')||(S.kfilter==='esc'&&r.escalated));
+    body=`<div class="kpis">
+      <div class="card kpi"><b>${open.length}</b><span class="mut">Assigned Open</span></div>
+      <div class="card kpi"><b style="color:#b91c1c">${hi.length}</b><span class="mut">High Priority</span></div>
+      <div class="card kpi"><b style="color:#92400e">${inRev.length}</b><span class="mut">In Review</span></div>
+      <div class="card kpi"><b style="color:#166534">${done.length}</b><span class="mut">Resolved</span></div>
+    </div>
+    <div class="chips">
+      ${[['all','All Open ('+open.length+')'],['high','High Priority ('+hi.length+')'],['review','In Review ('+inRev.length+')'],['esc','Escalated ('+escList.length+')']].map(([k,l])=>`<button class="chip ${S.kfilter===k?'on':''}" data-act="kfilt" data-v="${k}">${l}</button>`).join('')}
+    </div>
+    ${filtered.map(renderCard).join('')||'<div class="card mut" style="text-align:center;padding:28px">No matching cases in this queue.</div>'}`;
+  }
+
+  return `<div class="wrap wide">
+    <div class="top">
+      <div class="row" style="flex-wrap:nowrap">
+        <div class="av2">${esc(me.n.replace(/^(Dr\.|Mr\.|Ms\.|Miss|Prof\.|Capt\.|Nurse)\s+/,'')[0])}</div>
+        <div><h2 style="line-height:1.1">${esc(me.n)}</h2><div class="mut">${esc(me.r)} · ID ${me.cid} · ${COLLEGE_NAME}</div></div>
+      </div>
+      <button class="btn ghost sm" data-act="logout">Log Out</button>
+    </div>
+    <div class="dsh">
+      <nav class="side">${items.map(i=>`<button class="${S.pane===i[0]?'on':''}" data-act="pane" data-v="${i[0]}"><i>${i[1]}</i>${i[2]}${i[3]?`<b class="nb">${i[3]}</b>`:''}</button>`).join('')}</nav>
+      <main>${body}</main>
+    </div>
+  </div>`;
+}
+
+function college(){
+  const me=S.role!=='admin'&&sf(S.role);
+  if(me)return coordDashboard(me);
+
+  const R=S.reports,o=op(),act=S.sos.filter(s=>s.status==='Active').length;
+  const items=[
+    ['overview','📊','Overview',''],
+    ['campus','🗺️','Campus Stats',''],
+    ['reports','📋','All Reports',o.length],
+    ['team','👥','Teams & Rules',''],
+    ['ops','🚨','Safety Ops',act||''],
+    ['insights','🤖','AI Insights',''],
+    ['alerts','📲','WhatsApp Alerts',S.notes.length],
+    ['comms','📢','Announcements','']
+  ];
+  let b='';
+  if(S.pane==='overview')b=adminOverview();
+  else if(S.pane==='campus')b=adminCampusStats();
+  else if(S.pane==='team')b=adminTeam();
+  else if(S.pane==='ops')b=adminOps();
+  else if(S.pane==='insights')b=adminInsights();
+  else if(S.pane==='alerts')b=adminWhatsApp();
+  else if(S.pane==='reports'){
+    const rows=R.filter(r=>(S.filter==='all'||r.mod===S.filter)&&(!S.blockFilter||r.loc===S.blockFilter)).sort((a,b)=>b.time-a.time);
+    b=`<div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h3>All Campus Reports (${rows.length})</h3>${S.blockFilter?`<span class="tag">Block: ${esc(S.blockFilter)} <button data-act="clearBlock" style="border:0;background:none;cursor:pointer">×</button></span>`:``}
+        <div class="row">
+          <select data-act="filter" style="width:auto;margin:0"><option value="all">All Wings</option>${Object.entries(MODS).map(([k,m])=>`<option value="${k}" ${S.filter===k?'selected':''}>${m.n}</option>`).join('')}</select>
+          <button class="btn ghost sm" data-act="csv">Export CSV</button>
+        </div>
+      </div>
+      ${S.csv?`<textarea readonly rows="5" id="csvt">${esc(S.csv)}</textarea><div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="csvcopy">Copy CSV</button><button class="btn ghost sm" data-act="csvclose">Close</button></div>`:''}
+      <div class="scroll"><table>
+        <tr><th>ID & Time</th><th>Incident & Description</th><th>Campus & Block</th><th>Priority</th><th>Reporter</th><th>Coordinator</th><th>Status</th></tr>
+        ${rows.map(r=>`<tr>
+          <td><b>${r.id}</b><br><span class="mut">${fmt(r.time)}</span></td>
+          <td><b>${esc(r.type)}</b> <span class="tag">${MODS[r.mod].n}</span><br>${esc(r.text)}${r.photo?`<br><button class="btn ghost sm" data-act="img" data-v="${r.id}">Photo</button>`:''}</td>
+          <td><b>${esc(r.loc)}</b><br><span class="mut">${campusOf(r.loc)}</span></td>
+          <td><span class="tag ${r.escalated?'Escalated':r.p}">${r.escalated?'Escalated':r.p}</span></td>
+          <td>${r.anon?'<span class="mut">Anonymous</span>':`<b>${esc(r.by)}</b><br><span class="mut">${pf(r.mobile)}</span>`}</td>
+          <td><select data-act="to" data-v="${r.id}">${sopts(r.to==='none'?'':r.to,'Unassigned')}</select></td>
+          <td>${stSel(r)}</td>
+        </tr>`).join('')}
+      </table></div>
+    </div>`;
+  }else{
+    b=`<div class="card">
+      <h3>📢 Broadcast Announcement to ${COLLEGE_NAME} Students</h3>
+      <textarea id="an" rows="3" placeholder="Write an important safety or campus announcement..."></textarea>
+      <button class="btn sm" data-act="ann">Publish Announcement</button>
+      ${S.ann?`<div class="mut" style="margin-top:8px">Currently active: "${esc(S.ann.text)}"</div>`:''}
+    </div>`;
+  }
+
+  return `<div class="wrap wide">
+    <header class="admin-hero">
+      <div><div class="admin-eyebrow">ADMINISTRATION · CAMPUSGUARD</div><h1>${COLLEGE_NAME}</h1><div class="admin-sub">College code ${S.college.code} <span>·</span> Campus safety & operations command centre</div></div>
+      <button class="admin-logout" data-act="logout">Log out ↗</button>
+    </header>
+    <div class="dsh">
+      <nav class="side">${items.map(i=>`<button class="${S.pane===i[0]?'on':''}" data-act="pane" data-v="${i[0]}"><i>${i[1]}</i>${i[2]}${i[3]?`<b class="nb">${i[3]}</b>`:''}</button>`).join('')}</nav>
+      <main>${b}</main>
+    </div>
+    ${adminChatWidget()}
+  </div>`;
+}
+
+/* ==================== RENDER & EVENTS ==================== */
+const STUDENT_VIEWS=['home','sos','mine','form','walk','call','aid','care','profile'];
+function render(){
+  ensureCreds();
+  autoAssign(true,true);
+  const V={login,home,form,sos,mine,college,walk,call,aid,care,profile};
+  const fn=V[S.view]||login;
+  A.innerHTML=fn()+(STUDENT_VIEWS.includes(S.view)&&S.callState!=='ring'&&S.callState!=='talk'?studentNav():'');
+  if(!S.keep)A.scrollTop=0;
+  A.querySelectorAll('.scroll table').forEach(t=>{const hs=[...t.querySelectorAll('th')].map(h=>h.textContent);t.querySelectorAll('tr').forEach(r=>{const tds=r.querySelectorAll('td');if(!tds.length)r.classList.add('hdr');tds.forEach((d,i)=>d.dataset.l=hs[i]||'')})});
+  save();const nk=S.view+'|'+S.lstep+'|'+S.pane;if(lastNav!==null&&nk!==lastNav&&!S.popping)history.pushState({k:nk},'');lastNav=nk;S.popping=false;
+  S.keep=false;
+}
+function ensureCreds(){
+  S.staff.forEach(s=>{if(!s.cid)s.cid='CRD'+Math.floor(10+Math.random()*89)});
+}
+
+function startLive(){
+  clearInterval(S.lt);
+  S.lt=setInterval(()=>{
+    const l=S.last;if(!l||!S.live)return;
+    const up=(a,b)=>{l.lat=a;l.lng=b;l.upd=Date.now();if(S.view==="sos")render()};
+    navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>up(p.coords.latitude,p.coords.longitude),()=>up(l.lat+(Math.random()-.5)*2e-4,l.lng+(Math.random()-.5)*2e-4),{timeout:3000}):up(l.lat,l.lng);
+  },5000);
+}
+
+function fire(){
+  if(!S.contacts.length)return toast("Add at least one trusted contact first");
+  const u=S.user||DEFAULT_STUDENT;
+  const go=(lat,lng)=>{
+    const e={id:"S"+Date.now()%1e5,time:Date.now(),upd:Date.now(),name:u.name,sid:u.sid,mobile:u.mobile,lat,lng,to:S.contacts.map(c=>c.name),status:"Active"};
+    S.sos.unshift(e);S.last=e;if(S.live)startLive();render();toast("SOS record created in this demo. Call 112 for immediate emergency help.");
+  };
+  navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>go(p.coords.latitude,p.coords.longitude),()=>go(17.3457,78.7214),{timeout:4000}):go(17.3457,78.7214);
+}
+
+function shrink(file,cb){
+  const r=new FileReader();
+  r.onload=()=>{const i=new Image();i.onload=()=>{const k=Math.min(1,640/i.width),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);cb(c.toDataURL("image/jpeg",.7))};i.src=r.result};
+  r.readAsDataURL(file);
+}
+
+document.addEventListener("click",e=>{
+  if(e.target.closest("#hold"))return;
+  const b=e.target.closest("[data-act]");if(!b||b.tagName==="SELECT"||b.type==="checkbox")return;
+  const a=b.dataset.act,v=b.dataset.v,f=S.lf,$=id=>document.getElementById(id);
+
+  if(a==="lformtab"){S.lstep="form";S.tab=v||"student";S.otp=false;render()}
+  else if(a==="lback"){S.lstep="land";render()}
+  else if(a==="tab"){S.tab=v;S.otp=false;render()}
+  else if(a==="sendotp"){
+    const code=(f.code||"").trim().toUpperCase(),mb=(f.mobile||"").trim(),id=(f.sid||"").trim().toUpperCase();
+    if(code!==S.college.code)return toast("College code not found");
+    if(!/^\d{10}$/.test(mb))return toast("Enter your 10-digit mobile number");
+    if(!STUDENTS.some(x=>x.mobile===mb&&x.sid.toUpperCase()===id))return toast("No student found with these details");
+    S.lf.code=code;S.lf.mobile=mb;S.lf.sid=id;S.otp=true;render();toast("OTP sent to your registered mobile number");
+  }
+  else if(a==="verify"){
+    const st=STUDENTS.find(x=>x.mobile===f.mobile&&x.sid.toUpperCase()===(f.sid||"").toUpperCase());
+    if(!st||sha256('s|'+st.mobile+'|'+(f.otp||''))!==st.h)return toast("Incorrect OTP. Please try again");
+    S.user={...DEFAULT_STUDENT,name:st.name,mobile:st.mobile,sid:st.sid,department:st.department,year:st.year};
+    S.lf={};S.otp=false;S.view="home";render();
+  }
+  else if(a==="clogin"){
+    if((f.ccode||"").trim().toUpperCase()!==S.college.code||sha256('a|'+S.college.code+'|'+(f.cpass||''))!==S.college.h)return toast("Invalid college code or password");
+    S.role="admin";S.pane="overview";S.view="college";render();
+  }
+  else if(a==="klogin"){
+    const s=S.staff.find(x=>x.cid===(f.kid||"").trim().toUpperCase());
+    if((f.kcode||"").trim().toUpperCase()!==S.college.code)return toast("College code not found");
+    if(!s||sha256('k|'+s.cid+'|'+(f.kpw||''))!==s.pwh)return toast("Invalid Coordinator ID or password");
+    S.role=s.id;S.pane="inbox";S.view="college";S.lf={};render();
+  }
+  else if(a==="logout"){S.view="login";S.lstep="land";S.otp=false;S.lf={};S.user=null;S.role=null;S.profileEditing=false;S.menuOpen=false;S.notifOpen=false;render()}
+  else if(a==="editProfile"){S.profileEditing=true;S.keep=true;render()}
+  else if(a==="cancelProfile"){S.profileEditing=false;S.keep=true;render()}
+  else if(a==="saveProfile"){
+    const val=id=>($("edit_"+id)?.value||"").trim();
+    const mobile=val("mobile"),em=val("email"),emergency=val("emergencyContact");
+    if(!val("name"))return toast("Please enter your full name");
+    if(mobile&&!/^\d{10}$/.test(mobile))return toast("Mobile number must contain 10 digits");
+    if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return toast("Please enter a valid email address");
+    if(emergency&&!/^\d{10}$/.test(emergency))return toast("Emergency contact must contain 10 digits");
+    Object.assign(S.user,{name:val("name"),email:em,mobile, college:val("college"),sid:val("sid")||"Not Available",department:$("edit_department").value,year:$("edit_year").value,address:val("address"),emergencyContact:emergency});
+    S.profileEditing=false;S.keep=true;render();toast("Profile details saved");
+  }
+  else if(a==="blockReports"){S.filter="all";S.pane="reports";S.blockFilter=v;S.keep=true;render()}
+  else if(a==="clearBlock"){S.blockFilter=null;S.keep=true;render()}
+  else if(a==="go"){S.view=v;S.profileEditing=false;S.conf=null;S.menuOpen=false;S.notifOpen=false;render()}
+  else if(a==="quickReport"){S.mod="green";S.draft={loc:LOCS[0]};S.conf=null;S.menuOpen=false;S.notifOpen=false;S.view="form";render()}
+  else if(a==="mod"){S.mod=v;S.draft={...S.draft,loc:S.draft.loc||LOCS[0],type:null};S.conf=null;S.menuOpen=false;S.view="form";render()}
+  else if(a==="type"){S.draft.type=v;S.keep=true;render()}
+  else if(a==="loc"){S.draft.loc=v;S.keep=true;render()}
+  else if(a==="submit"){
+    const d=S.draft;
+    if(!d.type)return toast("Please select what happened");
+    if(!d.text||d.text.trim().length<8)return toast("Please briefly describe the issue");
+    const t=triage(S.mod,d.type,d.text);
+    const nr={id:"R"+(1001+S.reports.length),mod:S.mod,type:d.type,text:d.text.trim(),loc:d.loc||LOCS[0],time:Date.now(),status:"Received",anon:!!d.anon,by:S.user.name,sid:S.user.sid,mobile:S.user.mobile,photo:d.photo||null,...t};
+    S.reports.unshift(nr);
+    autoAssign(false,false);
+    S.conf=nr.id;S.view="mine";render();
+  }
+  else if(a==="confclose"){S.conf=null;render()}
+  else if(a==="toggleMenu"){S.menuOpen=!S.menuOpen;S.notifOpen=false;S.keep=true;render()}
+  else if(a==="closeDrawer"){S.menuOpen=false;S.keep=true;render()}
+  else if(a==="toggleNotif"){S.notifOpen=!S.notifOpen;S.menuOpen=false;S.keep=true;render()}
+  else if(a==="readNotif"){const n=S.notifications.find(x=>x.id===v);if(n)n.unread=false;S.keep=true;render()}
+  else if(a==="okayNotif"){const n=S.notifications.find(x=>x.id===v);if(n)n.unread=false;S.keep=true;render();toast("Okay — Notification acknowledged")}
+  else if(a==="okayAnn"){S.annDismissed=true;S.keep=true;render();toast("Okay — Announcement acknowledged")}
+  else if(a==="okaySos"){if(S.last)S.last.status="Handled";S.last=null;S.live=false;clearInterval(S.lt);S.keep=true;render();toast("Okay — SOS alert marked handled")}
+  else if(a==="readAllNotif"){S.notifications.forEach(n=>n.unread=false);S.keep=true;render();toast("All notifications marked as read")}
+  else if(a==="fire")fire();
+  else if(a==="stop"){if(S.last)S.last.status="Handled";S.last=null;S.live=false;clearInterval(S.lt);render();toast("Marked safe — SOS stopped")}
+  else if(a==="addc"){
+    const n=$("cn").value.trim(),p=$("cp").value.trim(),r=$("cr").value;
+    if(!n||!/^\d{10}$/.test(p))return toast("Enter a valid name and 10-digit mobile number");
+    if(S.contacts.length>=6)return toast("Maximum 6 contacts allowed");
+    S.contacts.push({name:n,ph:p,rel:r});S.keep=true;render();toast("Trusted contact added");
+  }
+  else if(a==="delc"){S.contacts.splice(+v,1);S.keep=true;render()}
+  else if(a==="addfriend"){
+    const n=$("fnm").value.trim(),p=$("fph").value.trim();
+    if(!n||!/^\d{10}$/.test(p))return toast("Enter friend's name and a 10-digit mobile number");
+    if(S.contacts.length>=6)return toast("Maximum 6 contacts allowed");
+    S.contacts.push({name:n,ph:p,rel:"Friend"});S.callCaller=n;S.keep=true;render();toast(n+" added to friends list");
+  }
+  else if(a==="pickCaller"){
+    const inp=$("cnm");if(inp)inp.value=v;
+    S.callCaller=v;S.keep=true;render();
+  }
+  else if(a==="cdel"){
+    const inp=$("cnm");if(inp&&inp.value.trim())S.callCaller=inp.value.trim();
+    S.callDelay=+v;S.keep=true;render();
+  }
+  else if(a==="csetdel"){
+    const inp=$("cnm");if(inp&&inp.value.trim())S.callCaller=inp.value.trim();
+    const val=parseInt($("ccustdel").value,10);
+    if(!val||val<1||val>300)return toast("Enter custom seconds between 1 and 300");
+    S.callDelay=val;S.keep=true;render();toast("Call delay set to "+val+" seconds");
+  }
+  else if(a==="cstart"){
+    const inp=$("cnm");
+    S.callCaller=(inp?inp.value.trim():S.callCaller)||"Mom";
+    const del=S.callDelay||5;
+    S.callState="wait";
+    if(S.callAlertFriends){
+      triggerFriendSafeCallAlert(S.callCaller);
+      toast("Safe Call scheduled ("+del+"s) & friend alert sent");
+    }else{
+      toast("Safe Call will ring in "+del+" seconds");
+    }
+    clearTimeout(S.ctimer);
+    S.ctimer=setTimeout(()=>{
+      if(S.callState==="wait"){
+        S.callState="ring";render();
+        if(navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
+      }
+    },del*1000);
+    S.keep=true;render();
+  }
+  else if(a==="cacc"){
+    S.callState="talk";S.c0=Date.now();render();
+    clearInterval(S.ci);
+    S.ci=setInterval(()=>{const el=$("ct");if(el)el.textContent=mmss(Math.round((Date.now()-S.c0)/1000))},1000);
+  }
+  else if(a==="cdec"||a==="cend"){
+    clearTimeout(S.ctimer);clearInterval(S.ci);S.callState=null;render();
+  }
+  else if(a==="clearCallAlert"){S.callAlertLog=null;S.keep=true;render();toast("Okay — Alert acknowledged")}
+  else if(a==="wdur"){S.wd=+v;S.keep=true;render()}
+  else if(a==="wsetcust"){
+    const val=parseInt($("wcust").value,10);
+    if(!val||val<1||val>240)return toast("Enter custom walk time between 1 and 240 minutes");
+    S.wd=val;S.keep=true;render();toast("Custom walk time set to "+val+" min");
+  }
+  else if(a==="wstart"){S.wc=$("wcs").value;S.wend=Date.now()+(S.wd||5)*60000;tick();render();toast(S.wc+" is now following your walk")}
+  else if(a==="wadd"){S.wend+=300000;toast("Added 5 minutes")}
+  else if(a==="wend"){S.wend=0;clearInterval(S.wi);render();toast("Arrival confirmed")}
+  else if(a==="book"){S.book=v;S.keep=true;render();toast("Counselling slot booked")}
+  else if(a==="unbook"){S.book=null;S.keep=true;render()}
+  else if(a==="rate"){S.reports.find(r=>r.id===v).rate=+b.dataset.s;S.keep=true;render();toast("Thank you for your feedback")}
+  else if(a==="reply"){const el=$("rp"+v),t=el.value.trim();if(!t)return;S.reports.find(r=>r.id===v).chat.push({f:"You",t});S.keep=true;render()}
+  else if(a==="pane"){S.pane=v;render()}
+  else if(a==="kfilt"){S.kfilter=v;S.keep=true;render()}
+  else if(a==="ack"){S.sos.find(s=>s.id===v).status="Handled";S.keep=true;render();toast("SOS alert marked as handled")}
+  else if(a==="sq"){const el=$("q"+v),t=el.value.trim();if(!t)return;const r=S.reports.find(r=>r.id===v);(r.chat=r.chat||[]).push({f:"Coordinator",t});S.keep=true;render();toast("Message sent to anonymous reporter")}
+  else if(a==="kok"){
+    const r=S.reports.find(x=>x.id===v);
+    r.status="In review";
+    (r.log=r.log||[]).push({by:S.role,t:"Okay — Coordinator acknowledged the report and started reviewing the issue.",time:Date.now(),st:"In review"});
+    S.notifications.unshift({id:"N"+Date.now(),type:"Report Update",title:`Report ${r.id} Acknowledged`,body:`Coordinator acknowledged your ${r.type} report and moved it to In review.`,time:Date.now(),unread:true});
+    S.keep=true;render();toast("Okay — Report acknowledged & moved to In review");
+  }
+  else if(a==="kupd"||a==="kres"){
+    const r=S.reports.find(x=>x.id===v),t=($("ans"+v).value||"").trim();
+    if(t.length<4)return toast("Please enter a brief update or resolution note first");
+    (r.log=r.log||[]).push({by:S.role,t,time:Date.now(),st:a==="kres"?"Resolved":"In review"});
+    r.status=a==="kres"?"Resolved":"In review";
+    S.notifications.unshift({id:"N"+Date.now(),type:"Report Update",title:`Report ${r.id} ${r.status}`,body:t,time:Date.now(),unread:true});
+    S.keep=true;render();toast(a==="kres"?"Issue marked as Resolved":"Progress update sent to student");
+  }
+  else if(a==="kesc"){
+    const r=S.reports.find(x=>x.id===v);
+    r.escalated=true;r.p="High";
+    (r.log=r.log||[]).push({by:S.role,t:"Escalated to Administration & Chief Security Officer for immediate intervention.",time:Date.now(),st:r.status});
+    S.notes.unshift({id:r.id,to:r.to,time:Date.now(),txt:`⚠️ ESCALATED INCIDENT: ${aiSum(r)}`});
+    S.keep=true;render();toast("Incident escalated to Administration & Chief Security");
+  }
+  else if(a==="rebal"){
+    let n=0;S.reports.forEach(r=>{if(r.status!=="Resolved"&&!r.man){r.to=null;n++}});
+    autoAssign(true,true);S.keep=true;render();toast(n+" open cases balanced across coordinators");
+  }
+  else if(a==="rmst"){
+    S.staff=S.staff.filter(s=>s.id!==v);
+    S.reports.forEach(r=>{if(r.to===v&&r.status!=="Resolved")r.to=null});
+    autoAssign(true,true);S.keep=true;render();toast("Coordinator removed and open cases reassigned");
+  }
+  else if(a==="addst2"){
+    const n=$("a5n").value.trim(),r=$("a5r").value.trim(),p=$("a5p").value.trim();
+    if(!n||!r||!/^\d{10}$/.test(p))return toast("Enter full name, role, and 10-digit mobile number");
+    const cid="CRD"+Math.floor(100+Math.random()*900),tp=Math.random().toString(36).slice(2,10);
+    S.staff.push({id:"X"+Date.now()%1e5,n,r,m:$("a5m").value,ph:p,cid,pwh:sha256('k|'+cid+'|'+tp)});
+    S.keep=true;render();toast(n+" added · Login ID "+cid+" · Temporary password "+tp+" (shown once)",9000);
+  }
+  else if(a==="addsec"){
+    const n=$("s5n").value.trim(),t=$("s5t").value.split(",").map(x=>x.trim()).filter(Boolean);
+    if(!n||!t.length)return toast("Enter wing name and at least one issue type");
+    const k="x"+Date.now()%1e4,c=["#0d9488","#ca8a04","#9333ea","#ea580c"][Object.keys(MODS).length%4];
+    MODS[k]={n,s:"Reported to "+n,ic:$("s5i").value.trim()||"📌",c,to:n+" team",types:[...t,"Other"]};
+    G[k]=[c,c];ACT[k]="Wing coordinator to inspect and respond promptly";
+    S.keep=true;render();toast(n+" wing created");
+  }
+  else if(a==="ann"){
+    const t=$("an").value.trim();if(!t)return toast("Write the announcement text first");
+    S.ann={text:t,time:Date.now()};S.annDismissed=false;
+    S.notifications.unshift({id:"N"+Date.now(),type:"College Announcement",title:COLLEGE_NAME,body:t,time:Date.now(),unread:true});
+    S.keep=true;render();toast("Announcement published to all students");
+  }
+  else if(a==="csv"){
+    S.csv=["id,wing,issue,campus,block,priority,status,coordinator,reporter,time"].concat(S.reports.map(r=>[r.id,MODS[r.mod].n,r.type,campusOf(r.loc),r.loc,r.p,r.status,nm(r.to),r.anon?"Anonymous":r.by,new Date(r.time).toISOString()].map(x=>'"'+String(x).replace(/"/g,"")+'"').join(","))).join("\n");
+    S.keep=true;render();
+  }
+  else if(a==="csvcopy"){const t=$("csvt");t.select();document.execCommand("copy");toast("CSV copied to clipboard")}
+  else if(a==="csvclose"){S.csv=null;S.keep=true;render()}
+  else if(a==="toggleChat"){S.chatOpen=!S.chatOpen;S.keep=true;render()}
+  else if(a==="askPrompt"){
+    S.chatMsgs.push({f:"usr",t:v},{f:"ai",t:answerAdminChat(v)});S.keep=true;render();
+    const box=$("aiMsgs");if(box)box.scrollTop=box.scrollHeight;
+  }
+  else if(a==="sendChat"){
+    const inp=$("aiInp"),q=(inp?.value||"").trim();if(!q)return;
+    S.chatMsgs.push({f:"usr",t:q},{f:"ai",t:answerAdminChat(q)});S.keep=true;render();
+    const box=$("aiMsgs");if(box)box.scrollTop=box.scrollHeight;
+  }
+  else if(a==="img"){
+    const m=$("modal");m.innerHTML=`<img src="${S.reports.find(r=>r.id===v).photo}" alt="Evidence photo">`;m.style.display="flex";
+  }
+  else if(a==="closeimg"){b.style.display="none"}
+});
+
+document.addEventListener("input",e=>{
+  const t=e.target;
+  if(t.dataset.k)S.lf[t.dataset.k]=t.value;
+  if(t.dataset.d){
+    S.draft[t.dataset.d]=t.type==="checkbox"?t.checked:t.value;
+    if(t.dataset.d==="text"){
+      const aib=document.getElementById("aib"),pg=document.getElementById("pg");
+      if(aib)aib.innerHTML=aih(S.mod,S.draft);
+      if(pg)pg.style.width=pct(S.draft)+"%";
+    }
+  }
+});
+
+document.addEventListener("change",e=>{
+  const t=e.target,a=t.dataset.act;
+  if(t.dataset.d==="anon")S.draft.anon=t.checked;
+  if(t.id==="ph"&&t.files[0])shrink(t.files[0],u=>{S.draft.photo=u;document.getElementById("pv").innerHTML=`<img class="photo" src="${u}" alt="Your photo"><br>Tap to change photo`});
+  if(t.id==="profPhoto"&&t.files[0])shrink(t.files[0],u=>{S.user.photo=u;S.keep=true;render();toast("Profile photo updated")});
+  if(a==="live"){S.live=t.checked;if(S.live&&S.last)startLive();else clearInterval(S.lt);toast(S.live?"Live location sharing enabled":"Live location sharing disabled")}
+  if(a==="anond"){S.anonDefault=t.checked;toast(t.checked?"Anonymous reporting set as default":"Default reporting shows your name")}
+  if(a==="calerttog"){S.callAlertFriends=t.checked;toast(t.checked?"Friends will be alerted when Safe Call starts":"Friend alerts turned off for Safe Call")}
+  if(a==="filter"){S.filter=t.value;S.blockFilter=null;S.keep=true;render()}
+  if(a==="status"){S.reports.find(r=>r.id===t.dataset.v).status=t.value;S.keep=true;render();toast("Status updated")}
+  if(a==="to"){const r=S.reports.find(r=>r.id===t.dataset.v);r.to=t.value||"none";r.man=true;if(t.value)sendNote(r);S.keep=true;render();toast(t.value?"Assigned to "+nm(t.value):"Unassigned")}
+  if(a==="pin"){const k=t.dataset.v;if(t.value)S.rules[k]=t.value;else delete S.rules[k];S.reports.forEach(r=>{if(r.status!=="Resolved"&&!r.man&&r.mod+"|"+r.type===k)r.to=null});autoAssign(true,true);S.keep=true;render();toast("Routing rule saved")}
+});
+
+let ht;
+document.addEventListener("pointerdown",e=>{
+  if(e.target.closest("#hold")){
+    e.target.closest("#hold").classList.add("holding");
+    ht=setTimeout(()=>{const h=document.getElementById("hold");if(h)h.classList.remove("holding");fire()},1500);
+  }
+});
+["pointerup","pointerleave","pointercancel"].forEach(ev=>document.addEventListener(ev,e=>{
+  clearTimeout(ht);
+  const h=document.getElementById("hold");
+  if(h&&(ev!=="pointerleave"||(e.target.closest&&e.target.closest("#hold"))))h.classList.remove("holding");
+},true));
+
+addEventListener('popstate',()=>{S.popping=true;
+  if(S.view==='login'){if(S.lstep==='form')S.lstep='land';else{S.popping=false;return}}
+  else if(S.role){const d=S.role==='admin'?'overview':'inbox';if(S.pane!==d)S.pane=d;else{S.popping=false;return}}
+  else if(S.view!=='home')S.view='home';else{S.popping=false;return}
+  S.menuOpen=false;S.notifOpen=false;render()});
+if(S.callState)S.callState=null;
+render();
+setTimeout(()=>{const s=document.getElementById('splash');if(s){s.style.opacity=0;setTimeout(()=>s.remove(),400)}},1100);
+if('serviceWorker' in navigator&&/^https?:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body></html>
