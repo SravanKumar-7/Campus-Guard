@@ -63,10 +63,68 @@ const mapReport = (row, includePrivateReporter = true) => {
     tag: row.tag,
     lang: row.lang,
     rate: row.rate || null,
+    mediaMeta: row.media_meta_json ? JSON.parse(row.media_meta_json) : null,
+    clusterCount: row.cluster_count || 1,
+    aiVerification: row.ai_verify_json ? JSON.parse(row.ai_verify_json) : null,
+    broadcastStatus: row.broadcast_status || 'NONE',
     log: JSON.parse(row.log_json || '[]'),
     chat: JSON.parse(row.chat_json || '[]'),
   };
 };
+
+const mapRidePool = (row) => ({
+  id: row.id,
+  studentSid: row.student_sid,
+  driverName: row.driver_name,
+  driverMobile: row.driver_mobile,
+  mode: row.mode,
+  fromLoc: row.from_loc,
+  toLoc: row.to_loc,
+  departureTime: row.departure_time,
+  seatsTotal: row.seats_total,
+  seatsLeft: row.seats_left,
+  vehicleInfo: row.vehicle_info || '',
+  notes: row.notes || '',
+  status: row.status,
+  passengers: JSON.parse(row.passengers_json || '[]'),
+  createdAt: row.created_at,
+});
+
+const mapQuestionPaper = (row) => ({
+  id: row.id,
+  title: row.title,
+  subjectCode: row.subject_code,
+  subjectName: row.subject_name,
+  department: row.department,
+  semester: row.semester,
+  examYear: row.exam_year,
+  examType: row.exam_type,
+  uploadedBy: row.uploaded_by,
+  uploaderSid: row.uploader_sid,
+  summaryTopics: row.summary_topics || '',
+  questions: JSON.parse(row.questions_json || '[]'),
+  downloads: row.downloads || 0,
+  createdAt: row.created_at,
+});
+
+const mapEmergencyBroadcast = (row) => ({
+  id: row.id,
+  reportId: row.report_id,
+  title: row.title,
+  description: row.description,
+  loc: row.loc,
+  campus: row.campus,
+  wing: row.wing,
+  severity: row.severity,
+  reportCount: row.report_count || 1,
+  aiVerified: Boolean(row.ai_verified),
+  aiConfidence: row.ai_confidence || 0,
+  aiReason: row.ai_reason || '',
+  verifiedBy: row.verified_by,
+  mediaUrl: row.media_url || null,
+  status: row.status,
+  createdAt: row.created_at,
+});
 
 const mapSos = (row) => ({
   id: row.id,
@@ -82,23 +140,31 @@ const mapSos = (row) => ({
 });
 
 function getBootstrapPayload(auth) {
+  const collegeCode = (auth.collegeCode || 'GFIT').toUpperCase();
   const wingsRows = db.prepare('SELECT * FROM wings').all();
   const wings = Object.fromEntries(wingsRows.map((w) => [w.key_name, mapWing(w)]));
-  const staffRows = db.prepare('SELECT * FROM staff').all();
+  const staffRows = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode);
   const staff = staffRows.map(mapStaffPublic);
-  const notifs = db.prepare('SELECT * FROM notifications ORDER BY time DESC LIMIT 40').all().map((n) => ({
-    id: n.id,
-    type: n.type,
-    title: n.title,
-    body: n.body,
-    time: n.time,
-    unread: Boolean(n.unread),
-  }));
-  const annRow = db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 1').get();
+  const notifs = db
+    .prepare('SELECT * FROM notifications WHERE college_code = ? ORDER BY time DESC LIMIT 40')
+    .all(collegeCode)
+    .map((n) => ({
+      id: n.id,
+      type: n.type,
+      title: n.title,
+      body: n.body,
+      time: n.time,
+      unread: Boolean(n.unread),
+    }));
+  const annRow = db
+    .prepare('SELECT * FROM announcements WHERE college_code = ? ORDER BY id DESC LIMIT 1')
+    .get(collegeCode);
   const ann = annRow ? { text: annRow.text, time: annRow.time } : null;
   const annDismissed = annRow ? Boolean(annRow.dismissed) : false;
 
-  const allReportRows = db.prepare('SELECT * FROM reports ORDER BY time DESC').all();
+  const allReportRows = db
+    .prepare('SELECT * FROM reports WHERE college_code = ? ORDER BY time DESC')
+    .all(collegeCode);
   const totalReportsCount = allReportRows.length;
   const resolvedReportsCount = allReportRows.filter((r) => r.status === 'Resolved').length;
 
@@ -112,7 +178,7 @@ function getBootstrapPayload(auth) {
 
   const collegeRow = db
     .prepare('SELECT code, name, city, enabled, services_json FROM colleges WHERE code = ?')
-    .get(auth.collegeCode || 'CAMPUS01');
+    .get(collegeCode);
   const activeCollege = collegeRow
     ? {
         code: collegeRow.code,
@@ -121,7 +187,7 @@ function getBootstrapPayload(auth) {
         enabled: Boolean(collegeRow.enabled),
         services: JSON.parse(collegeRow.services_json || '{"student":true,"coordinator":true,"admin":true}'),
       }
-    : { code: 'CAMPUS01', name: COLLEGE_NAME, city: 'Hyderabad, Telangana', enabled: true, services: { student: true, coordinator: true, admin: true } };
+    : { code: 'GFIT', name: COLLEGE_NAME, city: 'Hyderabad, Telangana', enabled: true, services: { student: true, coordinator: true, admin: true } };
 
   const colleges = db
     .prepare('SELECT code, name, city, enabled, services_json FROM colleges ORDER BY code ASC')
@@ -135,7 +201,7 @@ function getBootstrapPayload(auth) {
     }));
 
   if (auth.role === 'student') {
-    const stu = db.prepare('SELECT * FROM students WHERE sid = ?').get(auth.sid);
+    const stu = db.prepare('SELECT * FROM students WHERE sid = ? AND college_code = ?').get(auth.sid, collegeCode);
     user = mapStudent(stu);
     if (user) {
       user.college = activeCollege.name;
@@ -148,8 +214,8 @@ function getBootstrapPayload(auth) {
       .prepare('SELECT id, name, ph, rel FROM trusted_contacts WHERE student_sid = ? ORDER BY id ASC')
       .all(auth.sid);
     sos = db
-      .prepare('SELECT * FROM sos_alerts WHERE sid = ? OR mobile = ? ORDER BY time DESC LIMIT 15')
-      .all(auth.sid, auth.mobile)
+      .prepare('SELECT * FROM sos_alerts WHERE college_code = ? AND (sid = ? OR mobile = ?) ORDER BY time DESC LIMIT 15')
+      .all(collegeCode, auth.sid, auth.mobile)
       .map(mapSos);
     const bk = db.prepare('SELECT slot FROM counselling_bookings WHERE student_sid = ?').get(auth.sid);
     booking = bk ? bk.slot : null;
@@ -160,17 +226,41 @@ function getBootstrapPayload(auth) {
       .filter((r) => r.assigned_to === auth.staffId)
       .map((r) => mapReport(r, false));
     if (me && me.sos) {
-      sos = db.prepare('SELECT * FROM sos_alerts ORDER BY time DESC LIMIT 50').all().map(mapSos);
+      sos = db
+        .prepare('SELECT * FROM sos_alerts WHERE college_code = ? ORDER BY time DESC LIMIT 50')
+        .all(collegeCode)
+        .map(mapSos);
     }
   } else if (auth.role === 'admin') {
     user = { role: 'admin', collegeCode: activeCollege.code, collegeName: activeCollege.name };
     reports = allReportRows.map((r) => mapReport(r, false));
-    sos = db.prepare('SELECT * FROM sos_alerts ORDER BY time DESC LIMIT 100').all().map(mapSos);
-    notes = db.prepare('SELECT id, to_staff as "to", time, txt FROM dispatch_notes ORDER BY idx DESC LIMIT 50').all();
+    sos = db
+      .prepare('SELECT * FROM sos_alerts WHERE college_code = ? ORDER BY time DESC LIMIT 100')
+      .all(collegeCode)
+      .map(mapSos);
+    notes = db
+      .prepare('SELECT id, to_staff as "to", time, txt FROM dispatch_notes WHERE college_code = ? ORDER BY idx DESC LIMIT 50')
+      .all(collegeCode);
     rules = Object.fromEntries(
-      db.prepare('SELECT rule_key, staff_id FROM routing_rules').all().map((x) => [x.rule_key, x.staff_id])
+      db
+        .prepare('SELECT rule_key, staff_id FROM routing_rules WHERE college_code = ?')
+        .all(collegeCode)
+        .map((x) => [x.rule_key.replace(`${collegeCode}|`, ''), x.staff_id])
     );
   }
+
+  const ridePools = db
+    .prepare('SELECT * FROM ride_pools WHERE college_code = ? ORDER BY created_at DESC LIMIT 50')
+    .all(collegeCode)
+    .map(mapRidePool);
+  const questionPapers = db
+    .prepare('SELECT * FROM question_papers WHERE college_code = ? ORDER BY created_at DESC LIMIT 80')
+    .all(collegeCode)
+    .map(mapQuestionPaper);
+  const emergencyBroadcasts = db
+    .prepare('SELECT * FROM emergency_broadcasts WHERE college_code = ? ORDER BY created_at DESC LIMIT 20')
+    .all(collegeCode)
+    .map(mapEmergencyBroadcast);
 
   return {
     college: activeCollege,
@@ -195,6 +285,9 @@ function getBootstrapPayload(auth) {
     notes,
     rules,
     booking,
+    ridePools,
+    questionPapers,
+    emergencyBroadcasts,
   };
 }
 
@@ -204,5 +297,8 @@ module.exports = {
   mapWing,
   mapReport,
   mapSos,
+  mapRidePool,
+  mapQuestionPaper,
+  mapEmergencyBroadcast,
   getBootstrapPayload,
 };

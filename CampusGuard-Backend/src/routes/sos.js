@@ -7,8 +7,9 @@ const router = express.Router();
 
 router.post('/', authenticate, (req, res) => {
   const stu = db.prepare('SELECT * FROM students WHERE sid = ?').get(req.auth.sid);
+  const collegeCode = req.auth.collegeCode || stu?.college_code || 'GFIT';
   const name = req.body.name || stu?.name || 'Student';
-  const sid = stu?.sid || req.auth.sid || 'VITS-USER';
+  const sid = stu?.sid || req.auth.sid || 'STUDENT';
   const mobile = stu?.mobile || req.auth.mobile || '';
   const lat = Number(req.body.lat) || 17.3457;
   const lng = Number(req.body.lng) || 78.7214;
@@ -27,12 +28,13 @@ router.post('/', authenticate, (req, res) => {
   const id = `${prefix}${now % 100000}`;
 
   db.prepare(
-    `INSERT INTO sos_alerts (id, time, upd, name, sid, mobile, lat, lng, to_json, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
-  ).run(id, now, now, name, sid, mobile, lat, lng, JSON.stringify(targets));
+    `INSERT INTO sos_alerts (id, college_code, time, upd, name, sid, mobile, lat, lng, to_json, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')`
+  ).run(id, collegeCode, now, now, name, sid, mobile, lat, lng, JSON.stringify(targets));
 
-  db.prepare('INSERT INTO notifications (id, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, 1)').run(
+  db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
     `N${now}`,
+    collegeCode,
     'Safety Alert',
     `SOS Alert Triggered (${id})`,
     `${name} triggered an emergency alert at (${lat.toFixed(4)}, ${lng.toFixed(4)}). Notified: ${targets.join(', ')}.`,

@@ -1,0 +1,77 @@
+const express = require('express');
+const { db } = require('../db');
+const { mapQuestionPaper } = require('../serializers');
+const { authenticate } = require('../middleware/auth');
+
+const router = express.Router();
+
+router.get('/', authenticate, (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const rows = db
+    .prepare('SELECT * FROM question_papers WHERE college_code = ? ORDER BY created_at DESC LIMIT 100')
+    .all(collegeCode);
+  return res.json({ questionPapers: rows.map(mapQuestionPaper) });
+});
+
+router.post('/', authenticate, (req, res) => {
+  const { subjectCode, subjectName, department, semester, examYear, examType, summaryTopics, questionsText } = req.body;
+  if (!subjectCode || !subjectName || !department || !semester) {
+    return res.status(400).json({ error: 'Subject code, subject name, department, and semester are required' });
+  }
+
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  let uploaderName = 'Campus Contributor';
+  let uploaderSid = req.auth.sid || req.auth.cid || 'ADMIN';
+  if (req.auth.role === 'student') {
+    const stu = db.prepare('SELECT name FROM students WHERE sid = ?').get(req.auth.sid);
+    if (stu) uploaderName = stu.name;
+  }
+
+  const questions = Array.isArray(req.body.questions)
+    ? req.body.questions
+    : String(questionsText || '')
+        .split('\n')
+        .map((x) => x.trim())
+        .filter(Boolean);
+
+  if (!questions.length) {
+    return res.status(400).json({ error: 'Please add at least one exam question or topic line' });
+  }
+
+  const now = Date.now();
+  const id = `PYQ${now % 100000}`;
+
+  db.prepare(
+    `INSERT INTO question_papers (id, college_code, title, subject_code, subject_name, department, semester, exam_year, exam_type, uploaded_by, uploader_sid, summary_topics, questions_json, downloads, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(
+    id,
+    collegeCode,
+    String(subjectName).trim(),
+    String(subjectCode).trim().toUpperCase(),
+    String(subjectName).trim(),
+    String(department).trim().toUpperCase(),
+    String(semester).trim(),
+    String(examYear || new Date().getFullYear()).trim(),
+    String(examType || 'Semester End').trim(),
+    uploaderName,
+    uploaderSid,
+    String(summaryTopics || '').trim(),
+    JSON.stringify(questions),
+    now
+  );
+
+  const row = db.prepare('SELECT * FROM question_papers WHERE id = ?').get(id);
+  return res.status(201).json({ paper: mapQuestionPaper(row) });
+});
+
+router.post('/:id/download', authenticate, (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const row = db.prepare('SELECT * FROM question_papers WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Question paper not found' });
+  db.prepare('UPDATE question_papers SET downloads = downloads + 1 WHERE id = ?').run(row.id);
+  const updated = db.prepare('SELECT * FROM question_papers WHERE id = ?').get(row.id);
+  return res.json({ paper: mapQuestionPaper(updated) });
+});
+
+module.exports = router;

@@ -43,6 +43,7 @@ export interface StudentUser {
 
 export interface StaffMember {
   id: string;
+  collegeCode?: string;
   n: string;
   r: string;
   m: WingKey;
@@ -53,6 +54,27 @@ export interface StaffMember {
 
 export type ReportStatus = 'Received' | 'In review' | 'Resolved';
 export type PriorityLevel = 'High' | 'Medium' | 'Low';
+
+export interface MediaMeta {
+  fileName?: string;
+  mimeType?: string;
+  width?: number;
+  height?: number;
+  fileSize?: number;
+  duration?: number;
+  isVideo?: boolean;
+  uri?: string;
+}
+
+export interface AiVerificationResult {
+  status: 'VERIFIED_REAL' | 'SUSPECTED_AI_FAKE' | 'PENDING_EVIDENCE';
+  confidence: number;
+  isReal: boolean;
+  isCriticalEmergency: boolean;
+  autoBroadcast: boolean;
+  mediaType: string;
+  reason: string;
+}
 
 export interface ReportLogEntry {
   by: string;
@@ -87,8 +109,72 @@ export interface Report {
   tag: string;
   lang: string;
   rate?: number | null;
+  mediaMeta?: MediaMeta | null;
+  clusterCount?: number;
+  aiVerification?: AiVerificationResult | null;
+  broadcastStatus?: 'NONE' | 'PENDING_ADMIN' | 'AUTO_AI_BROADCAST' | 'ADMIN_APPROVED' | 'DISMISSED';
   log: ReportLogEntry[];
   chat: ReportChatMessage[];
+}
+
+export interface RidePassenger {
+  sid: string;
+  name: string;
+  mobile: string;
+}
+
+export interface RidePool {
+  id: string;
+  studentSid: string;
+  driverName: string;
+  driverMobile: string;
+  mode: 'Car' | 'Bike';
+  fromLoc: string;
+  toLoc: string;
+  departureTime: string;
+  seatsTotal: number;
+  seatsLeft: number;
+  vehicleInfo: string;
+  notes: string;
+  status: 'Open' | 'Full' | 'Completed';
+  passengers: RidePassenger[];
+  createdAt: number;
+}
+
+export interface QuestionPaper {
+  id: string;
+  title: string;
+  subjectCode: string;
+  subjectName: string;
+  department: string;
+  semester: string;
+  examYear: string;
+  examType: string;
+  uploadedBy: string;
+  uploaderSid: string;
+  summaryTopics: string;
+  questions: string[];
+  downloads: number;
+  createdAt: number;
+}
+
+export interface EmergencyBroadcast {
+  id: string;
+  reportId: string;
+  title: string;
+  description: string;
+  loc: string;
+  campus: string;
+  wing: string;
+  severity: string;
+  reportCount: number;
+  aiVerified: boolean;
+  aiConfidence: number;
+  aiReason: string;
+  verifiedBy: 'AI_EVIDENCE_ENGINE' | 'ADMIN_APPROVED' | string;
+  mediaUrl: string | null;
+  status: 'ACTIVE' | 'RESOLVED';
+  createdAt: number;
 }
 
 export interface SosAlert {
@@ -138,7 +224,7 @@ export interface AdminChatMsg {
 }
 
 export type StudentTab = 'home' | 'mine' | 'sos' | 'profile' | 'care';
-export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid';
+export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers';
 export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'me';
 export type AdminPane =
   | 'overview'
@@ -170,4 +256,7 @@ export interface BootstrapPayload {
   notes: DispatchNote[];
   rules: Record<string, string>;
   booking: string | null;
+  ridePools?: RidePool[];
+  questionPapers?: QuestionPaper[];
+  emergencyBroadcasts?: EmergencyBroadcast[];
 }

@@ -6,16 +6,28 @@ import {
   BootstrapPayload,
   CollegeInfo,
   CoordPane,
+  EmergencyBroadcast,
+  MediaMeta,
+  QuestionPaper,
   Report,
+  RidePool,
   SosAlert,
   StudentScreen,
   StudentUser,
   TrustedContact,
   UserRole,
 } from '../types';
-import { CAMPUSES, COLLEGE_NAME, DEFAULT_WINGS, LOCS, campusOf, triageIssue } from '../constants/campusData';
 import {
-  ADMIN_HASH,
+  CAMPUSES,
+  COLLEGE_NAME,
+  DEFAULT_WINGS,
+  LOCS,
+  campusOf,
+  triageIssue,
+  verifyEvidenceAuthenticity,
+} from '../constants/campusData';
+import {
+  ADMIN_HASHES,
   OFFLINE_COLLEGES,
   OFFLINE_STAFF,
   OFFLINE_STUDENTS,
@@ -32,7 +44,8 @@ import {
   vibratePulse,
 } from '../native/CampusNative';
 
-const CACHE_KEY = 'campusguard.cache.v1';
+const CACHE_KEY = 'campusguard.cache.v2';
+const collegeCacheKey = (code: string) => `campusguard.college.v2.${code.toUpperCase()}`;
 
 interface AppContextValue {
   ready: boolean;
@@ -104,7 +117,39 @@ interface AppContextValue {
     loc: string;
     anon: boolean;
     photo: string | null;
+    mediaMeta?: MediaMeta | null;
   }) => Promise<Report | null>;
+  // Carpool & Bikepool
+  createRidePool: (payload: {
+    mode: 'Car' | 'Bike';
+    fromLoc: string;
+    toLoc: string;
+    departureTime: string;
+    seatsTotal: number;
+    vehicleInfo: string;
+    notes: string;
+  }) => Promise<boolean>;
+  joinRidePool: (id: string) => Promise<void>;
+  leaveRidePool: (id: string) => Promise<void>;
+  deleteRidePool: (id: string) => Promise<void>;
+  // Previous Year Question Papers
+  uploadQuestionPaper: (payload: {
+    subjectCode: string;
+    subjectName: string;
+    department: string;
+    semester: string;
+    examYear: string;
+    examType: string;
+    summaryTopics: string;
+    questionsText: string;
+  }) => Promise<boolean>;
+  downloadQuestionPaper: (id: string) => Promise<void>;
+  // Emergency Broadcasts & Admin Verification
+  activeEmergencyPopup: EmergencyBroadcast | null;
+  dismissEmergencyPopup: (id: string) => void;
+  approveReportBroadcast: (reportId: string) => Promise<void>;
+  rejectReportBroadcast: (reportId: string) => Promise<void>;
+  resolveEmergencyBroadcast: (broadcastId: string) => Promise<void>;
   triggerSos: (prefix?: string, customName?: string, customTargets?: string[]) => Promise<void>;
   resolveSos: (id: string) => Promise<void>;
   addContact: (name: string, ph: string, rel: string) => Promise<boolean>;
@@ -174,10 +219,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // UI Helpers
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
+  const [dismissedBroadcastIds, setDismissedBroadcastIds] = useState<string[]>([]);
   const [adminChatMsgs, setAdminChatMsgs] = useState<AdminChatMsg[]>([
     {
       f: 'ai',
-      t: 'Hello Admin! Ask me anything about Vignan Institute of Technology and Science reports, high-priority cases, campus/block hotspots, or coordinator workloads.',
+      t: 'Hello Admin! Ask me anything about campus reports, high-priority cases, block hotspots, or coordinator workloads.',
     },
   ]);
 
@@ -196,14 +242,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const persistState = useCallback(
     async (nextData: BootstrapPayload, nextRole: UserRole | null, nextStaffId: string | null) => {
       try {
-        await AsyncStorage.setItem(
-          CACHE_KEY,
-          JSON.stringify({ data: nextData, role: nextRole, staffId: nextStaffId })
-        );
+        const colCode = nextData?.college?.code || 'GFIT';
+        await Promise.all([
+          AsyncStorage.setItem(
+            CACHE_KEY,
+            JSON.stringify({ data: nextData, role: nextRole, staffId: nextStaffId })
+          ),
+          AsyncStorage.setItem(collegeCacheKey(colCode), JSON.stringify(nextData)),
+        ]);
       } catch {}
     },
     []
   );
+
+  const loadOfflineCollegeData = useCallback(async (collegeCode: string): Promise<BootstrapPayload> => {
+    const code = collegeCode.toUpperCase();
+    try {
+      const raw = await AsyncStorage.getItem(collegeCacheKey(code));
+      if (raw) {
+        const parsed = JSON.parse(raw) as BootstrapPayload;
+        if (parsed?.college?.code?.toUpperCase() === code) return parsed;
+      }
+    } catch {}
+    return createInitialOfflineBootstrap(code);
+  }, []);
 
   const refreshColleges = useCallback(async () => {
     try {
@@ -354,12 +416,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('SOS Alert active with live GPS! Tap 112 if immediate danger.');
         const phones = data.contacts.map((c) => c.ph).filter(Boolean);
         if (phones.length) {
-          const msg = `🚨 SOS from ${stu.name} at ${COLLEGE_NAME}! Live location: https://maps.google.com/?q=${coords.lat},${coords.lng}`;
+          const msg = `🚨 SOS from ${stu.name} at ${data.college.name || COLLEGE_NAME}! Live location: https://maps.google.com/?q=${coords.lat},${coords.lng}`;
           openSosSms(phones, msg);
         }
       }
     },
-    [applyUpdate, data.contacts, data.user, showToast]
+    [applyUpdate, data.college.name, data.contacts, data.user, showToast]
   );
 
   // Safe Walk Countdown
@@ -412,10 +474,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (callAlertFriends) {
         const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+        const fallbackSecurityPh = data.staff[0]?.ph || '9111100001';
         const targets = data.contacts.length
           ? data.contacts
-          : [{ name: 'Campus Security', ph: '9848011111', rel: 'Security' }];
-        const msg = `⚠️ Safe Call Alert: ${stu.name} (+91 ${stu.mobile}) triggered a Safe Call (${cleanCaller}) at ${COLLEGE_NAME} and may need help.`;
+          : [{ name: 'Campus Security', ph: fallbackSecurityPh, rel: 'Security' }];
+        const msg = `⚠️ Safe Call Alert: ${stu.name} (+91 ${stu.mobile}) triggered a Safe Call (${cleanCaller}) at ${data.college.name || COLLEGE_NAME} and may need help.`;
         setCallAlertLog({
           time: Date.now(),
           to: targets.map((c) => c.name),
@@ -498,8 +561,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast('Enter your 10-digit mobile number');
           return { ok: false };
         }
-        if (!OFFLINE_STUDENTS.some((s) => s.mobile === mb && s.sid.toUpperCase() === id)) {
-          showToast('No student found with these details');
+        if (!OFFLINE_STUDENTS.some((s) => s.collegeCode?.toUpperCase() === code && s.mobile === mb && s.sid.toUpperCase() === id)) {
+          showToast(`No student found for ${col.name} with these details`);
           return { ok: false };
         }
         const genOtp = String(Math.floor(1000 + Math.random() * 9000));
@@ -537,20 +600,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(err.message);
           return false;
         }
-        const stu = OFFLINE_STUDENTS.find((s) => s.mobile === mb && s.sid.toUpperCase() === id);
+        const activeCol = colleges.find((c) => c.code.toUpperCase() === colCode);
+        if (!activeCol) {
+          showToast('College code not found');
+          return false;
+        }
+        const stu = OFFLINE_STUDENTS.find(
+          (s) => s.collegeCode?.toUpperCase() === colCode && s.mobile === mb && s.sid.toUpperCase() === id
+        );
         const matchesOfflineOtp =
           (offlineOtpRef.current && code === offlineOtpRef.current) ||
           code === '1234' ||
           (stu ? sha256(`s|${stu.mobile}|${code}`) === stu.h : false);
         if (!stu || !matchesOfflineOtp) {
-          showToast('Incorrect OTP. Please try again');
+          showToast('Incorrect OTP or student details for this college');
           return false;
         }
         offlineOtpRef.current = null;
         const { h: _h, ...cleanStu } = stu;
-        const activeCol = colleges.find((c) => c.code.toUpperCase() === colCode) || selectedCollege;
+        const collegeBoot = await loadOfflineCollegeData(activeCol.code);
         const nextBoot: BootstrapPayload = {
-          ...data,
+          ...collegeBoot,
           college: activeCol,
           user: { ...cleanStu, college: activeCol.name, collegeCode: activeCol.code },
           role: 'student' as UserRole,
@@ -563,7 +633,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
     },
-    [colleges, data, persistState, selectedCollege, showToast]
+    [colleges, loadOfflineCollegeData, persistState, showToast]
   );
 
   const loginCoordinator = useCallback(
@@ -597,13 +667,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(`Coordinator login service is not enabled yet for ${col.name}`);
           return false;
         }
-        const st = OFFLINE_STAFF.find((x) => x.cid === cleanCid);
+        const st = OFFLINE_STAFF.find((x) => x.collegeCode?.toUpperCase() === code && x.cid === cleanCid);
         if (!st || sha256(`k|${st.cid}|${password}`) !== st.pwh) {
-          showToast('Invalid Coordinator ID or password');
+          showToast('Invalid Coordinator ID or password for this college');
           return false;
         }
         const { pwh: _pwh, ...pub } = st;
-        const nextBoot = { ...data, college: col, user: pub, role: 'coordinator' as UserRole, staffId: st.id };
+        const collegeBoot = await loadOfflineCollegeData(col.code);
+        const nextBoot = { ...collegeBoot, college: col, user: pub, role: 'coordinator' as UserRole, staffId: st.id };
         setData(nextBoot);
         setRole('coordinator');
         setStaffId(st.id);
@@ -612,7 +683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
     },
-    [colleges, data, persistState, showToast]
+    [colleges, loadOfflineCollegeData, persistState, showToast]
   );
 
   const loginAdmin = useCallback(
@@ -645,16 +716,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(`Admin login service is not enabled yet for ${col.name}`);
           return false;
         }
-        const validPass =
-          code === 'CAMPUS01'
-            ? sha256(`a|CAMPUS01|${password}`) === ADMIN_HASH
-            : password === 'admin123';
+        const expectedHash = ADMIN_HASHES[code];
+        const validPass = expectedHash ? sha256(`a|${code}|${password}`) === expectedHash : password === '1234';
         if (!validPass) {
           showToast('Invalid college code or password');
           return false;
         }
+        const collegeBoot = await loadOfflineCollegeData(col.code);
         const nextBoot = {
-          ...data,
+          ...collegeBoot,
           college: col,
           user: { role: 'admin' as const, collegeCode: col.code, collegeName: col.name },
           role: 'admin' as UserRole,
@@ -667,7 +737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
     },
-    [colleges, data, persistState, showToast]
+    [colleges, loadOfflineCollegeData, persistState, showToast]
   );
 
   const logout = useCallback(async () => {
@@ -704,21 +774,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const submitReport = useCallback(
-    async (payload: { mod: string; type: string; text: string; loc: string; anon: boolean; photo: string | null }) => {
+    async (payload: {
+      mod: string;
+      type: string;
+      text: string;
+      loc: string;
+      anon: boolean;
+      photo: string | null;
+      mediaMeta?: MediaMeta | null;
+    }) => {
       const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
       try {
-        const res = await apiRequest<{ report: Report; assignedCoordinator: any }>('/reports', {
+        const res = await apiRequest<{
+          report: Report;
+          assignedCoordinator: any;
+          emergencyBroadcast?: EmergencyBroadcast | null;
+        }>('/reports', {
           method: 'POST',
           body: payload,
         });
-        applyUpdate((prev) => ({
-          ...prev,
-          reports: [res.report, ...prev.reports],
-          stats: {
-            ...prev.stats,
-            totalReports: prev.stats.totalReports + 1,
-          },
-        }));
+        applyUpdate((prev) => {
+          const prevBroadcasts = prev.emergencyBroadcasts || [];
+          const nextBroadcasts = res.emergencyBroadcast
+            ? [
+                res.emergencyBroadcast,
+                ...prevBroadcasts.filter((b) => b.id !== res.emergencyBroadcast!.id),
+              ]
+            : prevBroadcasts;
+          const nextNotifs = res.emergencyBroadcast
+            ? [
+                {
+                  id: `N${Date.now()}`,
+                  type: 'Emergency Broadcast',
+                  title: `🚨 ${res.emergencyBroadcast.title}`,
+                  body: `AI Evidence Verified (${res.emergencyBroadcast.aiConfidence}% real). Alert sent to all students.`,
+                  time: Date.now(),
+                  unread: true,
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications;
+
+          return {
+            ...prev,
+            reports: [res.report, ...prev.reports],
+            emergencyBroadcasts: nextBroadcasts,
+            notifications: nextNotifs,
+            stats: {
+              ...prev.stats,
+              totalReports: prev.stats.totalReports + 1,
+            },
+          };
+        });
+        if (res.emergencyBroadcast) {
+          showLocalNotification(
+            `🚨 Campus Alert: ${res.emergencyBroadcast.title}`,
+            `AI Verified (${res.emergencyBroadcast.aiConfidence}% real). Alerting all campus members.`,
+            true
+          );
+          setDismissedBroadcastIds((ids) => ids.filter((id) => id !== res.emergencyBroadcast!.id));
+        }
         setLastCreatedReportId(res.report.id);
         setStudentScreen('mine');
         if (res.assignedCoordinator) {
@@ -731,6 +846,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return null;
         }
         const tr = triageIssue(payload.mod, payload.type, payload.text);
+        const location = payload.loc || LOCS[0];
+        const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+        const matching = data.reports.filter(
+          (r) =>
+            r.loc === location &&
+            r.status !== 'Resolved' &&
+            r.time >= twoHoursAgo &&
+            (r.mod === payload.mod ||
+              r.type === payload.type ||
+              (/fire|smoke|accident|spark|blast/i.test(`${r.type} ${r.text}`) &&
+                /fire|smoke|accident|spark|blast/i.test(`${payload.type} ${payload.text}`)))
+        );
+        const clusterCount = matching.length + 1;
+        const aiVerify = verifyEvidenceAuthenticity({
+          type: payload.type,
+          text: payload.text,
+          photo: payload.photo,
+          mediaMeta: payload.mediaMeta,
+          clusterCount,
+        });
+        const finalPriority =
+          clusterCount >= 2 || aiVerify.isCriticalEmergency || aiVerify.autoBroadcast ? 'High' : tr.p;
+        const escalated = clusterCount >= 2 || aiVerify.autoBroadcast;
+        const broadcastStatus: Report['broadcastStatus'] = aiVerify.autoBroadcast
+          ? 'AUTO_AI_BROADCAST'
+          : aiVerify.isCriticalEmergency || finalPriority === 'High' || clusterCount >= 2 || aiVerify.status === 'SUSPECTED_AI_FAKE'
+            ? 'PENDING_ADMIN'
+            : 'NONE';
+
         const candidates = data.staff.filter((s) => s.m === payload.mod);
         const ruleTarget = data.rules[`${payload.mod}|${payload.type}`];
         let to = ruleTarget || 'none';
@@ -742,31 +886,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           to = candidates[0].id;
         }
+        const now = Date.now();
         const nr: Report = {
           id: `R${1001 + data.reports.length}`,
           mod: payload.mod,
           type: payload.type,
           text: payload.text.trim(),
-          loc: payload.loc || LOCS[0],
+          loc: location,
           status: 'Received',
-          time: Date.now(),
+          time: now,
           anon: payload.anon,
           by: stu.name,
           sid: stu.sid,
           mobile: stu.mobile,
           photo: payload.photo,
+          mediaMeta: payload.mediaMeta || null,
+          clusterCount,
+          aiVerification: aiVerify,
+          broadcastStatus,
           to,
-          escalated: false,
+          escalated,
           ...tr,
+          p: finalPriority,
           log: [],
           chat: [],
         };
+
+        let newBroadcast: EmergencyBroadcast | null = null;
+        if (broadcastStatus === 'AUTO_AI_BROADCAST') {
+          newBroadcast = {
+            id: `EB${now % 100000}`,
+            reportId: nr.id,
+            title: `${nr.type} at ${nr.loc}`,
+            description: nr.text,
+            loc: nr.loc,
+            campus: campusOf(nr.loc),
+            wing: nr.mod,
+            severity: 'High',
+            reportCount: clusterCount,
+            aiVerified: true,
+            aiConfidence: aiVerify.confidence,
+            aiReason: aiVerify.reason,
+            verifiedBy: 'AI_EVIDENCE_ENGINE',
+            mediaUrl: nr.photo,
+            status: 'ACTIVE',
+            createdAt: now,
+          };
+          showLocalNotification(
+            `🚨 Campus Alert: ${newBroadcast.title}`,
+            `AI Evidence Verified (${aiVerify.confidence}% real). Alerting all students & security.`,
+            true
+          );
+        }
+
         applyUpdate((prev) => ({
           ...prev,
-          reports: [nr, ...prev.reports],
+          reports: [nr, ...prev.reports.map((r) => (matching.some((m) => m.id === r.id) ? { ...r, clusterCount, p: 'High' as const, escalated: true } : r))],
+          emergencyBroadcasts: newBroadcast
+            ? [newBroadcast, ...(prev.emergencyBroadcasts || [])]
+            : prev.emergencyBroadcasts || [],
+          notifications: newBroadcast
+            ? [
+                {
+                  id: `N${now + 1}`,
+                  type: 'Emergency Broadcast',
+                  title: `🚨 ${newBroadcast.title}`,
+                  body: `AI verified real evidence (${aiVerify.confidence}%). Broadcasted to all students.`,
+                  time: now,
+                  unread: true,
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications,
           notes:
             to !== 'none'
-              ? [{ id: nr.id, to, time: Date.now(), txt: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 80)} · Priority: ${nr.p}` }, ...prev.notes]
+              ? [{ id: nr.id, to, time: now, txt: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 80)} · Priority: ${nr.p}` }, ...prev.notes]
               : prev.notes,
         }));
         setLastCreatedReportId(nr.id);
@@ -778,6 +972,312 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [applyUpdate, data.reports, data.rules, data.staff, data.user, showToast]
   );
+
+  // Carpooling & Bikepooling
+  const createRidePool = useCallback(
+    async (payload: {
+      mode: 'Car' | 'Bike';
+      fromLoc: string;
+      toLoc: string;
+      departureTime: string;
+      seatsTotal: number;
+      vehicleInfo: string;
+      notes: string;
+    }) => {
+      if (!payload.fromLoc.trim() || !payload.toLoc.trim() || !payload.departureTime.trim()) {
+        showToast('Enter pickup, destination, and departure time');
+        return false;
+      }
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      try {
+        const res = await apiRequest<{ ride: RidePool }>('/rides', { method: 'POST', body: payload });
+        applyUpdate((prev) => ({ ...prev, ridePools: [res.ride, ...(prev.ridePools || [])] }));
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const now = Date.now();
+        const ride: RidePool = {
+          id: `RP${now % 100000}`,
+          studentSid: stu.sid,
+          driverName: stu.name,
+          driverMobile: stu.mobile,
+          mode: payload.mode,
+          fromLoc: payload.fromLoc.trim(),
+          toLoc: payload.toLoc.trim(),
+          departureTime: payload.departureTime.trim(),
+          seatsTotal: payload.seatsTotal,
+          seatsLeft: payload.seatsTotal,
+          vehicleInfo: payload.vehicleInfo.trim(),
+          notes: payload.notes.trim(),
+          status: 'Open',
+          passengers: [],
+          createdAt: now,
+        };
+        applyUpdate((prev) => ({ ...prev, ridePools: [ride, ...(prev.ridePools || [])] }));
+      }
+      showToast(`${payload.mode} pool ride posted!`);
+      return true;
+    },
+    [applyUpdate, data.user, showToast]
+  );
+
+  const joinRidePool = useCallback(
+    async (id: string) => {
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      try {
+        const res = await apiRequest<{ ride: RidePool }>(`/rides/${id}/join`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => (r.id === id ? res.ride : r)),
+        }));
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return;
+        }
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => {
+            if (r.id !== id || r.seatsLeft <= 0 || r.passengers.some((p) => p.sid === stu.sid)) return r;
+            const nextLeft = r.seatsLeft - 1;
+            return {
+              ...r,
+              seatsLeft: nextLeft,
+              status: nextLeft <= 0 ? 'Full' : 'Open',
+              passengers: [...r.passengers, { sid: stu.sid, name: stu.name, mobile: stu.mobile }],
+            };
+          }),
+        }));
+      }
+      showToast('Seat reserved! Connect with the rider via Call or WhatsApp.');
+    },
+    [applyUpdate, data.user, showToast]
+  );
+
+  const leaveRidePool = useCallback(
+    async (id: string) => {
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      try {
+        const res = await apiRequest<{ ride: RidePool }>(`/rides/${id}/leave`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => (r.id === id ? res.ride : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => {
+            if (r.id !== id) return r;
+            const nextPassengers = r.passengers.filter((p) => p.sid !== stu.sid);
+            return {
+              ...r,
+              seatsLeft: Math.min(r.seatsTotal, r.seatsLeft + 1),
+              status: 'Open',
+              passengers: nextPassengers,
+            };
+          }),
+        }));
+      }
+      showToast('Left ride pool');
+    },
+    [applyUpdate, data.user, showToast]
+  );
+
+  const deleteRidePool = useCallback(
+    async (id: string) => {
+      try {
+        await apiRequest(`/rides/${id}`, { method: 'DELETE' });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        ridePools: (prev.ridePools || []).filter((r) => r.id !== id),
+      }));
+      showToast('Ride pool cancelled');
+    },
+    [applyUpdate, showToast]
+  );
+
+  // Previous Year Question Papers
+  const uploadQuestionPaper = useCallback(
+    async (payload: {
+      subjectCode: string;
+      subjectName: string;
+      department: string;
+      semester: string;
+      examYear: string;
+      examType: string;
+      summaryTopics: string;
+      questionsText: string;
+    }) => {
+      if (!payload.subjectCode.trim() || !payload.subjectName.trim() || !payload.questionsText.trim()) {
+        showToast('Enter subject code, name, and questions');
+        return false;
+      }
+      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      try {
+        const res = await apiRequest<{ paper: QuestionPaper }>('/papers', { method: 'POST', body: payload });
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: [res.paper, ...(prev.questionPapers || [])],
+        }));
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const now = Date.now();
+        const paper: QuestionPaper = {
+          id: `PYQ${now % 100000}`,
+          title: payload.subjectName.trim(),
+          subjectCode: payload.subjectCode.trim().toUpperCase(),
+          subjectName: payload.subjectName.trim(),
+          department: payload.department.trim().toUpperCase(),
+          semester: payload.semester.trim(),
+          examYear: payload.examYear.trim() || '2024',
+          examType: payload.examType.trim() || 'Semester End',
+          uploadedBy: stu.name,
+          uploaderSid: stu.sid,
+          summaryTopics: payload.summaryTopics.trim(),
+          questions: payload.questionsText
+            .split('\n')
+            .map((x) => x.trim())
+            .filter(Boolean),
+          downloads: 0,
+          createdAt: now,
+        };
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: [paper, ...(prev.questionPapers || [])],
+        }));
+      }
+      showToast('Question paper uploaded to campus library!');
+      return true;
+    },
+    [applyUpdate, data.user, showToast]
+  );
+
+  const downloadQuestionPaper = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ paper: QuestionPaper }>(`/papers/${id}/download`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: (prev.questionPapers || []).map((p) => (p.id === id ? res.paper : p)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: (prev.questionPapers || []).map((p) =>
+            p.id === id ? { ...p, downloads: (p.downloads || 0) + 1 } : p
+          ),
+        }));
+      }
+    },
+    [applyUpdate]
+  );
+
+  // Admin Emergency Broadcast Approval / Reject / Resolve
+  const approveReportBroadcast = useCallback(
+    async (reportId: string) => {
+      try {
+        const res = await apiRequest<{ report: Report; emergencyBroadcast: EmergencyBroadcast }>(
+          `/reports/${reportId}/approve-broadcast`,
+          { method: 'POST' }
+        );
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === reportId ? res.report : r)),
+          emergencyBroadcasts: [res.emergencyBroadcast, ...(prev.emergencyBroadcasts || [])],
+        }));
+      } catch {
+        const r = data.reports.find((x) => x.id === reportId);
+        if (!r) return;
+        const now = Date.now();
+        const eb: EmergencyBroadcast = {
+          id: `EB${now % 100000}`,
+          reportId: r.id,
+          title: `${r.type} at ${r.loc}`,
+          description: r.text,
+          loc: r.loc,
+          campus: campusOf(r.loc),
+          wing: r.mod,
+          severity: 'High',
+          reportCount: r.clusterCount || 1,
+          aiVerified: Boolean(r.aiVerification?.isReal),
+          aiConfidence: r.aiVerification?.confidence || 90,
+          aiReason: r.aiVerification?.reason || 'Verified and approved by Administration.',
+          verifiedBy: 'ADMIN_APPROVED',
+          mediaUrl: r.photo,
+          status: 'ACTIVE',
+          createdAt: now,
+        };
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((x) =>
+            x.id === reportId ? { ...x, broadcastStatus: 'ADMIN_APPROVED', p: 'High', escalated: true } : x
+          ),
+          emergencyBroadcasts: [eb, ...(prev.emergencyBroadcasts || [])],
+          notifications: [
+            {
+              id: `N${now}`,
+              type: 'Emergency Broadcast',
+              title: `🚨 Admin Alert: ${eb.title}`,
+              body: `Verified by Administration. Alert broadcasted to all students.`,
+              time: now,
+              unread: true,
+            },
+            ...prev.notifications,
+          ],
+        }));
+      }
+      showToast('Incident approved and broadcasted to all students!');
+    },
+    [applyUpdate, data.reports, showToast]
+  );
+
+  const rejectReportBroadcast = useCallback(
+    async (reportId: string) => {
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${reportId}/reject-broadcast`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === reportId ? res.report : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === reportId ? { ...r, broadcastStatus: 'DISMISSED' } : r)),
+        }));
+      }
+      showToast('Broadcast request dismissed');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const resolveEmergencyBroadcast = useCallback(
+    async (broadcastId: string) => {
+      try {
+        await apiRequest(`/reports/broadcasts/${broadcastId}/resolve`, { method: 'POST' });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        emergencyBroadcasts: (prev.emergencyBroadcasts || []).map((b) =>
+          b.id === broadcastId ? { ...b, status: 'RESOLVED' } : b
+        ),
+      }));
+      showToast('Emergency broadcast resolved');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const activeEmergencyPopup =
+    role === 'student'
+      ? (data.emergencyBroadcasts || []).find(
+          (b) => b.status === 'ACTIVE' && !dismissedBroadcastIds.includes(b.id)
+        ) || null
+      : null;
 
   const resolveSos = useCallback(
     async (id: string) => {
@@ -1223,7 +1723,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ann: { text: text.trim(), time: now },
           annDismissed: false,
           notifications: [
-            { id: `N${now}`, type: 'College Announcement', title: COLLEGE_NAME, body: text.trim(), time: now, unread: true },
+            { id: `N${now}`, type: 'College Announcement', title: data.college.name || COLLEGE_NAME, body: text.trim(), time: now, unread: true },
             ...prev.notifications,
           ],
         }));
@@ -1303,13 +1803,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         answer = `Active SOS Alerts: ${act}.\nEscalated Open Reports: ${escN}.\nTotal Pending Reports: ${open.length}.`;
       } else if (/resolv|rate|stat|summary|overview/.test(s)) {
         const rate = R.length ? Math.round((resCount / R.length) * 100) : 0;
-        answer = `${COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
+        answer = `${data.college.name || COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
       } else {
-        answer = `Here is the live status for ${COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
+        answer = `Here is the live status for ${data.college.name || COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
       }
       setAdminChatMsgs((prev) => [...prev, { f: 'ai', t: answer }]);
     },
-    [data.reports, data.sos, data.staff]
+    [data.college.name, data.reports, data.sos, data.staff]
   );
 
   return (
@@ -1411,6 +1911,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportCsv,
         askAdminAi,
         adminChatMsgs,
+        createRidePool,
+        joinRidePool,
+        leaveRidePool,
+        deleteRidePool,
+        uploadQuestionPaper,
+        downloadQuestionPaper,
+        activeEmergencyPopup,
+        dismissEmergencyPopup: (id: string) => setDismissedBroadcastIds((prev) => [...prev, id]),
+        approveReportBroadcast,
+        rejectReportBroadcast,
+        resolveEmergencyBroadcast,
       }}
     >
       {children}

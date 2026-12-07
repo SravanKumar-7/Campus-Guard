@@ -15,12 +15,30 @@ import { useApp } from '../context/AppContext';
 import { getApiBaseUrl, setApiBaseUrl } from '../services/api';
 import { AppButton, Card, GradientBox, SectionLabel, Tag } from '../components/UI';
 
-const DEMO_SID_BY_COLLEGE: Record<string, string> = {
-  CAMPUS01: 'VITS-2201',
-  CAMPUS02: 'VFSTR-2201',
-  CAMPUS03: 'JNTUH-2201',
-  CAMPUS04: 'OUCE-2201',
-  CAMPUS05: 'CBIT-2201',
+const TEMP_CREDS: Record<
+  string,
+  {
+    studentSid: string;
+    studentMobile: string;
+    coordId: string;
+    coordPass: string;
+    adminPass: string;
+  }
+> = {
+  GFIT: {
+    studentSid: 'GF101',
+    studentMobile: '9000000001',
+    coordId: 'GF-C1',
+    coordPass: '1234',
+    adminPass: '1234',
+  },
+  HCE: {
+    studentSid: 'HC101',
+    studentMobile: '8000000001',
+    coordId: 'HC-C1',
+    coordPass: '1234',
+    adminPass: '1234',
+  },
 };
 
 export const LandingAuthScreen: React.FC = () => {
@@ -41,9 +59,8 @@ export const LandingAuthScreen: React.FC = () => {
   const [step, setStep] = useState<'land' | 'form'>('land');
   const [tab, setTab] = useState<'student' | 'coord' | 'college'>('student');
 
-  // College selector modal
+  // College dropdown state (2 isolated colleges)
   const [collegePickerOpen, setCollegePickerOpen] = useState(false);
-  const [collegeSearch, setCollegeSearch] = useState('');
 
   // Student fields
   const [code, setCode] = useState(selectedCollege.code);
@@ -102,82 +119,56 @@ export const LandingAuthScreen: React.FC = () => {
     setStep('form');
   };
 
-  const renderCollegePickerModal = () => {
-    const q = collegeSearch.trim().toLowerCase();
-    const filtered = colleges.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.city.toLowerCase().includes(q)
-    );
-
-    return (
-      <Modal
-        visible={collegePickerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCollegePickerOpen(false)}
+  const renderCollegeDropdown = () => (
+    <View style={{ marginBottom: 10 }}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => setCollegePickerOpen((v) => !v)}
+        style={styles.selectedCollegeBar}
       >
-        <View style={styles.modalBg}>
-          <Card style={{ width: '100%', maxHeight: '82%' }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <Text style={{ fontFamily: FONTS.sansBold, fontSize: 16.5, color: COLORS.ink }}>
-                🏛️ Select Your College
-              </Text>
-              <AppButton title="✕" small variant="ghost" onPress={() => setCollegePickerOpen(false)} />
-            </View>
-            <Text style={{ fontFamily: FONTS.sans, fontSize: 12.5, color: COLORS.muted, marginBottom: 10 }}>
-              Choose your campus to verify enabled login services (Student, Coordinator &amp; Admin).
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: FONTS.sansBold, fontSize: 11, color: COLORS.primary, letterSpacing: 0.8 }}>
+            SELECT COLLEGE ({selectedCollege.code})
+          </Text>
+          <Text style={{ fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.ink, marginTop: 2 }} numberOfLines={1}>
+            {selectedCollege.name}
+          </Text>
+          {selectedCollege.city ? (
+            <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted, marginTop: 2 }}>
+              {selectedCollege.city} · Isolated Workspace
             </Text>
-            <TextInput
-              style={styles.input}
-              value={collegeSearch}
-              onChangeText={setCollegeSearch}
-              placeholder="Search by college name, city or code..."
-              placeholderTextColor="#9ca3af"
-            />
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {filtered.map((c) => {
-                const isSel = c.code === selectedCollege.code;
-                return (
-                  <TouchableOpacity
-                    key={c.code}
-                    activeOpacity={0.85}
-                    onPress={() => handleChooseCollege(c)}
-                    style={[
-                      styles.collegeItem,
-                      isSel && styles.collegeItemActive,
-                      !c.enabled && { opacity: 0.72 },
-                    ]}
-                  >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink, flex: 1 }}>
-                        {c.name}
-                      </Text>
-                      <Tag
-                        label={c.enabled ? '● Enabled' : '○ Onboarding'}
-                        tone={c.enabled ? 'Low' : 'Medium'}
-                      />
-                    </View>
-                    <Text style={{ fontFamily: FONTS.sans, fontSize: 12, color: COLORS.muted, marginTop: 3 }}>
-                      Code: <Text style={{ fontFamily: FONTS.sansBold, color: COLORS.ink }}>{c.code}</Text>
-                      {c.city ? ` · ${c.city}` : ''}
-                    </Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
-                      <Tag label={`Student ${c.services.student ? '✓' : '✕'}`} tone={c.services.student ? 'Low' : 'default'} />
-                      <Tag label={`Coordinator ${c.services.coordinator ? '✓' : '✕'}`} tone={c.services.coordinator ? 'Low' : 'default'} />
-                      <Tag label={`Admin ${c.services.admin ? '✓' : '✕'}`} tone={c.services.admin ? 'Low' : 'default'} />
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Card>
+          ) : null}
         </View>
-      </Modal>
-    );
-  };
+        <Tag label={collegePickerOpen ? 'Close ▲' : 'Choose ▾'} />
+      </TouchableOpacity>
+
+      {collegePickerOpen ? (
+        <Card style={{ marginTop: 6, padding: 8, borderColor: COLORS.primary }}>
+          {colleges.slice(0, 2).map((c) => {
+            const isSel = c.code === selectedCollege.code;
+            return (
+              <TouchableOpacity
+                key={c.code}
+                activeOpacity={0.85}
+                onPress={() => handleChooseCollege(c)}
+                style={[styles.collegeItem, isSel && styles.collegeItemActive, { marginBottom: 6 }]}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink, flex: 1 }}>
+                    {c.name}
+                  </Text>
+                  <Tag label={isSel ? `${c.code} ✓` : c.code} tone={isSel ? 'Low' : 'default'} />
+                </View>
+                <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted, marginTop: 2 }}>
+                  {c.city} · Separate Students, Coordinators &amp; Admin
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </Card>
+      ) : null}
+    </View>
+  );
 
   const renderServerModal = () => (
     <Modal visible={serverModal} transparent animationType="fade" onRequestClose={() => setServerModal(false)}>
@@ -216,7 +207,8 @@ export const LandingAuthScreen: React.FC = () => {
   );
 
   if (step === 'form') {
-    const demoSid = DEMO_SID_BY_COLLEGE[selectedCollege.code] || 'VITS-2201';
+    const temp = TEMP_CREDS[selectedCollege.code] || TEMP_CREDS.GFIT;
+    const demoSid = temp.studentSid;
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor: COLORS.bg }}
@@ -244,27 +236,7 @@ export const LandingAuthScreen: React.FC = () => {
               : 'Student Portal — Report issues safely and access 24/7 campus support.'}
         </Text>
 
-        {/* College selector bar */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => setCollegePickerOpen(true)}
-          style={styles.selectedCollegeBar}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 11, color: COLORS.primary, letterSpacing: 0.8 }}>
-              SELECTED INSTITUTION ({selectedCollege.code})
-            </Text>
-            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.ink, marginTop: 2 }} numberOfLines={1}>
-              {selectedCollege.name}
-            </Text>
-            <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: selectedCollege.enabled ? COLORS.green : COLORS.amber, marginTop: 2 }}>
-              {selectedCollege.enabled
-                ? '● Student, Coordinator & Admin services enabled'
-                : '○ Login services currently disabled (Onboarding)'}
-            </Text>
-          </View>
-          <Tag label="Switch ▾" />
-        </TouchableOpacity>
+        {renderCollegeDropdown()}
 
         <View style={styles.tabs}>
           {([
@@ -304,7 +276,7 @@ export const LandingAuthScreen: React.FC = () => {
               style={styles.input}
               value={kid}
               onChangeText={setKid}
-              placeholder="Enter your Coordinator ID (e.g. SEC01)"
+              placeholder="Enter your Coordinator ID (e.g. GF-C1)"
               placeholderTextColor="#9ca3af"
               autoCapitalize="characters"
             />
@@ -326,6 +298,27 @@ export const LandingAuthScreen: React.FC = () => {
                 setLoading(false);
               }}
             />
+            <View style={styles.demoHelper}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12, color: COLORS.ink }}>
+                  Temp Test Coordinator ({selectedCollege.code})
+                </Text>
+                <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted, marginTop: 2 }}>
+                  Code: {selectedCollege.code} · ID: {temp.coordId} · Pass: {temp.coordPass}
+                </Text>
+              </View>
+              <AppButton
+                title="Auto-Fill"
+                small
+                variant="ghost"
+                onPress={() => {
+                  setKcode(selectedCollege.code);
+                  setKid(temp.coordId);
+                  setKpw(temp.coordPass);
+                  showToast('Test coordinator details filled.');
+                }}
+              />
+            </View>
           </Card>
         ) : tab === 'college' ? (
           <Card>
@@ -362,6 +355,26 @@ export const LandingAuthScreen: React.FC = () => {
                 setLoading(false);
               }}
             />
+            <View style={styles.demoHelper}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12, color: COLORS.ink }}>
+                  Temp Test Admin ({selectedCollege.code})
+                </Text>
+                <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted, marginTop: 2 }}>
+                  Code: {selectedCollege.code} · Password: {temp.adminPass}
+                </Text>
+              </View>
+              <AppButton
+                title="Auto-Fill"
+                small
+                variant="ghost"
+                onPress={() => {
+                  setCcode(selectedCollege.code);
+                  setCpass(temp.adminPass);
+                  showToast('Test admin details filled.');
+                }}
+              />
+            </View>
           </Card>
         ) : (
           <View>
@@ -440,10 +453,10 @@ export const LandingAuthScreen: React.FC = () => {
               <View style={styles.demoHelper}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12, color: COLORS.ink }}>
-                    Demo Student Credentials ({selectedCollege.code})
+                    Temp Test Student ({selectedCollege.code})
                   </Text>
                   <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted, marginTop: 2 }}>
-                    Mobile: 9063405925 · ID: {demoSid} · Demo OTP: 1234
+                    Mobile: {temp.studentMobile} · ID: {demoSid} · OTP: 1234
                   </Text>
                 </View>
                 <AppButton
@@ -452,11 +465,11 @@ export const LandingAuthScreen: React.FC = () => {
                   variant="ghost"
                   onPress={() => {
                     setCode(selectedCollege.code);
-                    setMobile('9063405925');
+                    setMobile(temp.studentMobile);
                     setSid(demoSid);
                     setOtpSent(false);
                     setOtp('');
-                    showToast('Demo student details filled. Tap Send OTP.');
+                    showToast('Test student details filled. Tap Send OTP.');
                   }}
                 />
               </View>
@@ -467,7 +480,6 @@ export const LandingAuthScreen: React.FC = () => {
           </View>
         )}
 
-        {renderCollegePickerModal()}
         {renderServerModal()}
       </ScrollView>
     );
@@ -495,62 +507,8 @@ export const LandingAuthScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Multi-College Directory Card */}
-      <Card style={{ padding: 14 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <View style={{ flex: 1, paddingRight: 8 }}>
-            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 11, letterSpacing: 1, color: COLORS.primary }}>
-              MULTI-CAMPUS DIRECTORY · {colleges.filter((c) => c.enabled).length} ACTIVE COLLEGES
-            </Text>
-            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink, marginTop: 2 }}>
-              Select Your College First
-            </Text>
-          </View>
-          <AppButton title="Browse All" small variant="ghost" onPress={() => setCollegePickerOpen(true)} />
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-          {colleges.map((c) => {
-            const on = c.code === selectedCollege.code;
-            return (
-              <TouchableOpacity
-                key={c.code}
-                activeOpacity={0.85}
-                onPress={() => handleChooseCollege(c)}
-                style={[styles.collegeChipCard, on && styles.collegeChipCardOn]}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <Text style={[styles.collegeChipCode, on && { color: '#ffffff' }]}>{c.code}</Text>
-                  <Text style={{ fontSize: 10, fontFamily: FONTS.sansBold, color: c.enabled ? (on ? '#bbf7d0' : COLORS.green) : '#fbbf24' }}>
-                    {c.enabled ? '● ACTIVE' : '○ SOON'}
-                  </Text>
-                </View>
-                <Text style={[styles.collegeChipName, on && { color: '#ffffff' }]} numberOfLines={2}>
-                  {c.name}
-                </Text>
-                <Text style={{ fontFamily: FONTS.sans, fontSize: 10.5, color: on ? 'rgba(255,255,255,0.78)' : COLORS.muted, marginTop: 3 }} numberOfLines={1}>
-                  {c.city}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        <View style={styles.serviceStatusRow}>
-          <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 12, color: COLORS.ink }}>
-            {selectedCollege.enabled
-              ? `✓ Login services enabled for ${selectedCollege.code}:`
-              : `⚠️ Onboarding in progress for ${selectedCollege.code}`}
-          </Text>
-          {selectedCollege.enabled ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-              <Tag label="Student OTP ✓" tone="Low" />
-              <Tag label="Coordinator ✓" tone="Low" />
-              <Tag label="Admin Portal ✓" tone="Low" />
-            </View>
-          ) : null}
-        </View>
-      </Card>
+      {/* 2-College Selector Dropdown */}
+      {renderCollegeDropdown()}
 
       <GradientBox colors={['#0b1220', '#1e293b']} borderRadius={24} style={styles.hero}>
         <View style={styles.eyebrow}>
@@ -621,7 +579,6 @@ export const LandingAuthScreen: React.FC = () => {
         </Card>
       ))}
 
-      {renderCollegePickerModal()}
       {renderServerModal()}
     </ScrollView>
   );

@@ -84,17 +84,20 @@ router.delete('/counselling/book', authenticate, requireRole('student'), (req, r
 });
 
 router.post('/notifications/read-all', authenticate, (req, res) => {
-  db.prepare('UPDATE notifications SET unread = 0').run();
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  db.prepare('UPDATE notifications SET unread = 0 WHERE college_code = ?').run(collegeCode);
   return res.json({ ok: true });
 });
 
 router.post('/notifications/:id/read', authenticate, (req, res) => {
-  db.prepare('UPDATE notifications SET unread = 0 WHERE id = ?').run(req.params.id);
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  db.prepare('UPDATE notifications SET unread = 0 WHERE id = ? AND college_code = ?').run(req.params.id, collegeCode);
   return res.json({ ok: true });
 });
 
 router.post('/announcements/dismiss', authenticate, (req, res) => {
-  db.prepare('UPDATE announcements SET dismissed = 1').run();
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  db.prepare('UPDATE announcements SET dismissed = 1 WHERE college_code = ?').run(collegeCode);
   return res.json({ ok: true });
 });
 

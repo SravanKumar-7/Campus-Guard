@@ -35,9 +35,9 @@ router.post('/student/send-otp', (req, res) => {
   if (!/^\d{10}$/.test(mobile)) return res.status(400).json({ error: 'Enter your 10-digit mobile number' });
 
   const student = db
-    .prepare('SELECT * FROM students WHERE mobile = ? AND UPPER(sid) = ?')
-    .get(mobile, sid);
-  if (!student) return res.status(404).json({ error: 'No student found with these details' });
+    .prepare('SELECT * FROM students WHERE mobile = ? AND UPPER(sid) = ? AND UPPER(college_code) = ?')
+    .get(mobile, sid, code);
+  if (!student) return res.status(404).json({ error: `No student found for ${college.name} with these details` });
 
   const otp = String(Math.floor(1000 + Math.random() * 9000));
   const expiresAt = Date.now() + 10 * 60 * 1000;
@@ -62,9 +62,9 @@ router.post('/student/verify-otp', (req, res) => {
   const otp = String(req.body.otp || '').trim();
 
   const student = db
-    .prepare('SELECT * FROM students WHERE mobile = ? AND UPPER(sid) = ?')
-    .get(mobile, sid);
-  if (!student) return res.status(404).json({ error: 'Student account not found' });
+    .prepare('SELECT * FROM students WHERE mobile = ? AND UPPER(sid) = ? AND UPPER(college_code) = ?')
+    .get(mobile, sid, collegeCode || '');
+  if (!student) return res.status(404).json({ error: 'Student account not found for this college' });
 
   const latestOtp = db
     .prepare('SELECT * FROM otp_codes WHERE mobile = ? AND sid = ? AND used = 0 ORDER BY id DESC LIMIT 1')
@@ -128,9 +128,11 @@ router.post('/coordinator/login', (req, res) => {
     return res.status(403).json({ error: `Coordinator login service is not enabled yet for ${college.name}` });
   }
 
-  const staff = db.prepare('SELECT * FROM staff WHERE UPPER(cid) = ?').get(cid);
+  const staff = db
+    .prepare('SELECT * FROM staff WHERE UPPER(cid) = ? AND UPPER(college_code) = ?')
+    .get(cid, code);
   if (!staff || sha256(`k|${staff.cid}|${password}`) !== staff.pwh) {
-    return res.status(401).json({ error: 'Invalid Coordinator ID or password' });
+    return res.status(401).json({ error: 'Invalid Coordinator ID or password for this college' });
   }
 
   const authPayload = { role: 'coordinator', staffId: staff.id, cid: staff.cid, collegeCode: college.code };

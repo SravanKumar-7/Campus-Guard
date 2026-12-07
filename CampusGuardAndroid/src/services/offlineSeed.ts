@@ -1,5 +1,5 @@
 import { BootstrapPayload, CollegeInfo, Report, StaffMember, StudentUser } from '../types';
-import { CAMPUSES, COLLEGE_NAME, DEFAULT_WINGS, LOCS, triageIssue } from '../constants/campusData';
+import { CAMPUSES, DEFAULT_WINGS, LOCS, triageIssue } from '../constants/campusData';
 
 export const sha256 = (() => {
   const K: number[] = [];
@@ -64,221 +64,149 @@ export const sha256 = (() => {
 
 export const OFFLINE_COLLEGES: CollegeInfo[] = [
   {
-    code: 'CAMPUS01',
-    name: 'Vignan Institute of Technology and Science',
+    code: 'GFIT',
+    name: 'Greenfield Institute of Technology',
     city: 'Hyderabad, Telangana',
     enabled: true,
     services: { student: true, coordinator: true, admin: true },
   },
   {
-    code: 'CAMPUS02',
-    name: "Vignan's Foundation for Science, Technology & Research",
-    city: 'Guntur, Andhra Pradesh',
+    code: 'HCE',
+    name: 'Horizon College of Engineering',
+    city: 'Bengaluru, Karnataka',
     enabled: true,
     services: { student: true, coordinator: true, admin: true },
-  },
-  {
-    code: 'CAMPUS03',
-    name: 'JNTU Hyderabad College of Engineering',
-    city: 'Kukatpally, Hyderabad',
-    enabled: true,
-    services: { student: true, coordinator: true, admin: true },
-  },
-  {
-    code: 'CAMPUS04',
-    name: 'Osmania University College of Engineering',
-    city: 'Hyderabad, Telangana',
-    enabled: true,
-    services: { student: true, coordinator: true, admin: true },
-  },
-  {
-    code: 'CAMPUS05',
-    name: 'CBIT — Chaitanya Bharathi Institute of Technology',
-    city: 'Gandipet, Hyderabad',
-    enabled: true,
-    services: { student: true, coordinator: true, admin: true },
-  },
-  {
-    code: 'CAMPUS06',
-    name: 'NIT Warangal (Onboarding Preview)',
-    city: 'Warangal, Telangana',
-    enabled: false,
-    services: { student: false, coordinator: false, admin: false },
   },
 ];
 
+export const ADMIN_HASHES: Record<string, string> = {
+  GFIT: sha256('a|GFIT|1234'),
+  HCE: sha256('a|HCE|1234'),
+};
+
 export const OFFLINE_STUDENTS: Array<StudentUser & { h: string }> = [
   {
-    name: 'Sravan Kumar',
-    mobile: '9063405925',
-    sid: 'VITS-2201',
-    college: COLLEGE_NAME,
-    collegeCode: 'CAMPUS01',
-    department: 'Computer Science and Engineering',
+    name: 'Aarav Sharma',
+    mobile: '9000000001',
+    sid: 'GF101',
+    college: 'Greenfield Institute of Technology',
+    collegeCode: 'GFIT',
+    department: 'Computer Science',
     year: '3rd Year',
     email: '',
     address: '',
-    emergencyContact: '',
+    emergencyContact: '9000000099',
     photo: null,
-    h: 'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65',
+    h: sha256('s|9000000001|1234'),
   },
   {
-    name: 'Ananya Reddy',
-    mobile: '9849011223',
-    sid: 'VITS-2204',
-    college: COLLEGE_NAME,
-    collegeCode: 'CAMPUS01',
-    department: 'Computer Science and Engineering',
+    name: 'Diya Nair',
+    mobile: '9000000002',
+    sid: 'GF102',
+    college: 'Greenfield Institute of Technology',
+    collegeCode: 'GFIT',
+    department: 'Electronics & Comm',
     year: '2nd Year',
     email: '',
     address: '',
     emergencyContact: '',
     photo: null,
-    h: '172afe9eb2c56af88ef95bcbd3dbf70f28da9e2fe2cedc41b8a7c72b4da3b99b',
+    h: sha256('s|9000000002|1234'),
   },
   {
-    name: 'Karthik Varma',
-    mobile: '9849022334',
-    sid: 'VITS-2219',
-    college: COLLEGE_NAME,
-    collegeCode: 'CAMPUS01',
-    department: 'Computer Science and Engineering',
-    year: '4th Year',
-    email: '',
-    address: '',
-    emergencyContact: '',
-    photo: null,
-    h: '7f3b53312fcd46b80644cc9be5eed65101a23af81b2553ddb29e8d024b72a1a8',
-  },
-  {
-    name: 'Sravan Kumar',
-    mobile: '9063405925',
-    sid: 'VFSTR-2201',
-    college: "Vignan's Foundation for Science, Technology & Research",
-    collegeCode: 'CAMPUS02',
-    department: 'Computer Science and Engineering',
+    name: 'Rohan Verma',
+    mobile: '8000000001',
+    sid: 'HC101',
+    college: 'Horizon College of Engineering',
+    collegeCode: 'HCE',
+    department: 'Information Science',
     year: '3rd Year',
     email: '',
     address: '',
-    emergencyContact: '',
+    emergencyContact: '8000000099',
     photo: null,
-    h: 'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65',
+    h: sha256('s|8000000001|1234'),
   },
   {
-    name: 'Sravan Kumar',
-    mobile: '9063405925',
-    sid: 'JNTUH-2201',
-    college: 'JNTU Hyderabad College of Engineering',
-    collegeCode: 'CAMPUS03',
-    department: 'Computer Science and Engineering',
-    year: '3rd Year',
+    name: 'Meera Kulkarni',
+    mobile: '8000000002',
+    sid: 'HC102',
+    college: 'Horizon College of Engineering',
+    collegeCode: 'HCE',
+    department: 'Mechanical Engg',
+    year: '2nd Year',
     email: '',
     address: '',
     emergencyContact: '',
     photo: null,
-    h: 'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65',
-  },
-  {
-    name: 'Sravan Kumar',
-    mobile: '9063405925',
-    sid: 'OUCE-2201',
-    college: 'Osmania University College of Engineering',
-    collegeCode: 'CAMPUS04',
-    department: 'Computer Science and Engineering',
-    year: '3rd Year',
-    email: '',
-    address: '',
-    emergencyContact: '',
-    photo: null,
-    h: 'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65',
-  },
-  {
-    name: 'Sravan Kumar',
-    mobile: '9063405925',
-    sid: 'CBIT-2201',
-    college: 'CBIT — Chaitanya Bharathi Institute of Technology',
-    collegeCode: 'CAMPUS05',
-    department: 'Computer Science and Engineering',
-    year: '3rd Year',
-    email: '',
-    address: '',
-    emergencyContact: '',
-    photo: null,
-    h: 'c99c8ffb7d1c4b32a828435da7f34dfe00228d5a0f1d0b39b4baf3d893246f65',
+    h: sha256('s|8000000002|1234'),
   },
 ];
-
-export const ADMIN_HASH = '85f2124bf94e9df27e016bb78dd70343d4e55b28ab879cecc62ad37c65fa28d3';
 
 export const OFFLINE_STAFF: Array<StaffMember & { pwh: string }> = [
-  { id: 'H1', n: 'Capt. Rao', r: 'Chief Security Officer', m: 'green', ph: '9848011111', cid: 'SEC01', pwh: '9234ebf40bfed92c58c2c2f8a8f352cd20d787fa0930ce4a8354adca9128e09c', sos: true },
-  { id: 'H2', n: 'Mr. Suresh Babu', r: 'Security Supervisor', m: 'green', ph: '9848022222', cid: 'SEC02', pwh: '345037e2630f83cb9fa3b6f11547b9ded1b5ed309e780298cf10ffeb18241810', sos: true },
-  { id: 'P1', n: 'Miss Priya Devi', r: 'Green & Facilities Coordinator', m: 'green', ph: '9848012345', cid: 'SEC03', pwh: 'adbb594f37dbc7968976afd997a8426a338f82d1b5727376946de0ee5a8f6c45', sos: false },
-  { id: 'D1', n: 'Dr. Prasad Reddy', r: 'Campus Head', m: 'drug', ph: '9848044444', cid: 'CHD01', pwh: '73aa7216e790db9a3d2a001259b24da305eb5859c576c80644228a94797c97d1', sos: false },
-  { id: 'D2', n: 'Mr. Venkat Rao', r: 'Chief Proctor', m: 'drug', ph: '9848055555', cid: 'CHD02', pwh: 'a59a7fc4716f569103438e87c07b8bd2ddf7b1b664e6910c1d8ecafa0feab223', sos: false },
-  { id: 'W1', n: 'Prof. Meera Devi', r: 'Women’s Cell Head', m: 'women', ph: '9848066666', cid: 'WOM01', pwh: '9f46323b789d526d71c5f58eadd83761e87c5858eb450c72df32091c2eb77dd9', sos: false },
-  { id: 'W2', n: 'Dr. Lakshmi Nair', r: 'Women’s Cell Counsel', m: 'women', ph: '9848077777', cid: 'WOM02', pwh: '619892b2080311278ada6815852923ceceee0b09c7116e7a4c8b3700e46a452e', sos: false },
-  { id: 'C1', n: 'Dr. Anil Sharma', r: 'Counsellor', m: 'well', ph: '9848088888', cid: 'WEL01', pwh: 'cb31d696f0df4eee42676a28eacfdd6643974b6d546f9fdb2d57f1727c03af52', sos: false },
-  { id: 'C2', n: 'Ms. Sneha Iyer', r: 'Student Counsellor', m: 'well', ph: '9848099999', cid: 'WEL02', pwh: '1d47f3acf95a02308cc67eb3e426a0847989ba53825bbfd5d2fe82a70bbecfcd', sos: false },
-  { id: 'M1', n: 'Nurse Kavita', r: 'Campus Nurse', m: 'medical', ph: '9848010101', cid: 'MED01', pwh: 'b9dec99402386f16005c7301587d75b2b18a310cbdf3751e6daac06bf96676c6', sos: false },
-  { id: 'M2', n: 'Dr. Rahul Verma', r: 'Campus Doctor', m: 'medical', ph: '9848020202', cid: 'MED02', pwh: '1ea1718528d9dcb9236bdab32aef0c61b34a2510d1609b40493329d26f23be94', sos: false },
+  // GFIT Coordinators (temp password: 1234)
+  { id: 'GF-H1', collegeCode: 'GFIT', n: 'Capt. Rao', r: 'Chief Security Officer', m: 'green', ph: '9111100001', cid: 'GF-C1', pwh: sha256('k|GF-C1|1234'), sos: true },
+  { id: 'GF-D1', collegeCode: 'GFIT', n: 'Dr. Prasad', r: 'Campus Discipline Head', m: 'drug', ph: '9111100002', cid: 'GF-C2', pwh: sha256('k|GF-C2|1234'), sos: false },
+  { id: 'GF-W1', collegeCode: 'GFIT', n: 'Prof. Meera', r: 'Women’s Cell Head', m: 'women', ph: '9111100003', cid: 'GF-C3', pwh: sha256('k|GF-C3|1234'), sos: false },
+  { id: 'GF-C1', collegeCode: 'GFIT', n: 'Dr. Anil', r: 'Student Counsellor', m: 'well', ph: '9111100004', cid: 'GF-C4', pwh: sha256('k|GF-C4|1234'), sos: false },
+  { id: 'GF-M1', collegeCode: 'GFIT', n: 'Dr. Rahul', r: 'Campus Doctor', m: 'medical', ph: '9111100005', cid: 'GF-C5', pwh: sha256('k|GF-C5|1234'), sos: false },
+
+  // HCE Coordinators (temp password: 1234)
+  { id: 'HC-H1', collegeCode: 'HCE', n: 'Inspector Kiran', r: 'Campus Security Lead', m: 'green', ph: '8111100001', cid: 'HC-C1', pwh: sha256('k|HC-C1|1234'), sos: true },
+  { id: 'HC-D1', collegeCode: 'HCE', n: 'Prof. Arvind', r: 'Chief Proctor', m: 'drug', ph: '8111100002', cid: 'HC-C2', pwh: sha256('k|HC-C2|1234'), sos: false },
+  { id: 'HC-W1', collegeCode: 'HCE', n: 'Ms. Kavya', r: 'Women’s Safety Officer', m: 'women', ph: '8111100003', cid: 'HC-C3', pwh: sha256('k|HC-C3|1234'), sos: false },
+  { id: 'HC-C1', collegeCode: 'HCE', n: 'Dr. Sneha', r: 'Wellbeing Counsellor', m: 'well', ph: '8111100004', cid: 'HC-C4', pwh: sha256('k|HC-C4|1234'), sos: false },
+  { id: 'HC-M1', collegeCode: 'HCE', n: 'Nurse Priya', r: 'Medical Officer', m: 'medical', ph: '8111100005', cid: 'HC-C5', pwh: sha256('k|HC-C5|1234'), sos: false },
 ];
 
-export function createInitialOfflineBootstrap(): BootstrapPayload {
+export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPayload {
+  const code = collegeCode.toUpperCase() === 'HCE' ? 'HCE' : 'GFIT';
+  const col = OFFLINE_COLLEGES.find((c) => c.code === code) || OFFLINE_COLLEGES[0];
   const now = Date.now();
-  const resNotes: Record<string, string> = {
-    'Water leakage': 'Plumber fixed the leaking valve and verified water pressure. Thank you for reporting.',
-    'Electricity overuse': 'Switched off unused lab/hall appliances and notified floor attendant.',
-    'Garbage & waste': 'Housekeeping cleared the bins and sanitized the area.',
-    'Fainting or unconscious': 'Campus nurse attended promptly; student rested and recovered safely.',
+  const isHce = code === 'HCE';
+
+  const staff = OFFLINE_STAFF.filter((s) => s.collegeCode === code).map(({ pwh, ...rest }) => rest);
+  const rules: Record<string, string> = {
+    'women|Unsafe area': isHce ? 'HC-H1' : 'GF-H1',
   };
 
-  const raw: Array<[string, string, string, string, 'Received' | 'In review' | 'Resolved', number, boolean, string, string, string]> = [
-    ['green', 'Water leakage', 'Tap running continuously in 2nd floor washroom', 'Block C', 'Resolved', 1, false, 'Sravan Kumar', 'VITS-2201', '9063405925'],
-    ['green', 'Garbage & waste', 'Overflowing waste bins behind main canteen', 'Canteen', 'In review', 2, false, 'Sravan Kumar', 'VITS-2201', '9063405925'],
-    ['green', 'Electricity overuse', 'Lights and fans left on in empty computer lab', 'Block C', 'Resolved', 3, false, 'Ananya Reddy', 'VITS-2204', '9849011223'],
-    ['drug', 'Alcohol on campus', 'Group spotted near ground boundary after 9 pm', 'Ground', 'Received', 0.5, true, 'Anonymous', 'Hidden', '9849022334'],
-    ['women', 'Harassment', 'Verbal harassment reported near main entrance road', 'Main gate', 'In review', 1.5, false, 'Karthik Varma', 'VITS-2219', '9849033445'],
-    ['well', 'Bullying or ragging', 'First-year students pressured by seniors in corridor', 'Hostel A', 'Received', 0.8, true, 'Anonymous', 'Hidden', '9849044556'],
-    ['green', 'Garbage & waste', 'Plastic litter accumulated outside reading hall', 'Library', 'Resolved', 4, false, 'Student Reporter', 'VITS-2231', '9849055667'],
-    ['green', 'Water leakage', 'Pipe joint leaking in Hostel B ground corridor', 'Hostel B', 'In review', 2.2, false, 'Student Reporter', 'VITS-2245', '9849066778'],
-    ['drug', 'Substance use', 'Smoke smell reported in Hostel B stairwell', 'Hostel B', 'Received', 1.1, true, 'Anonymous', 'Hidden', '9849077889'],
-    ['women', 'Abusive calls or messages', 'Repeated unknown harassing calls to student', 'Hostel A', 'In review', 2.5, false, 'Student Reporter', 'VITS-2252', '9849088990'],
-    ['green', 'Electricity overuse', 'Air conditioners running in vacant seminar hall', 'Block C', 'Resolved', 5, false, 'Student Reporter', 'VITS-2260', '9849099001'],
-    ['green', 'Water leakage', 'Overhead water tank overflowing on terrace', 'Hostel B', 'Received', 0.4, false, 'Student Reporter', 'VITS-2274', '9849010203'],
-    ['women', 'Unsafe area', 'Street light not working on pathway toward ground', 'Ground', 'Received', 0.6, false, 'Sravan Kumar', 'VITS-2201', '9063405925'],
-    ['medical', 'Fainting or unconscious', 'Student felt dizzy and fainted in reading hall', 'Library', 'Resolved', 3.2, false, 'Student Reporter', 'VITS-2288', '9849020304'],
-    ['medical', 'Injury or accident', 'Minor ankle sprain during evening sports practice', 'Ground', 'In review', 0.3, false, 'Student Reporter', 'VITS-2291', '9849030405'],
-    ['drug', 'Selling or supply', 'Suspicious outsider near canteen side gate', 'Canteen', 'Received', 0.2, true, 'Anonymous', 'Hidden', '9849040506'],
-  ];
+  const raw: Array<[string, string, string, string, string, 'Received' | 'In review' | 'Resolved', number, boolean, string, string, string]> = isHce
+    ? [
+        ['R2001', 'green', 'Electricity overuse', 'Lab ACs left running overnight in Block C', 'Block C', 'In review', 2, false, 'Rohan Verma', 'HC101', '8000000001'],
+        ['R2002', 'medical', 'Injury or accident', 'Minor sprain at North Campus Ground', 'Ground', 'Resolved', 1, false, 'Meera Kulkarni', 'HC102', '8000000002'],
+      ]
+    : [
+        ['R1001', 'green', 'Water leakage', 'Tap leaking continuously in Block C washroom', 'Block C', 'In review', 1, false, 'Aarav Sharma', 'GF101', '9000000001'],
+        ['R1002', 'women', 'Unsafe area', 'Street light out near Main Gate pathway', 'Main gate', 'Received', 0.5, true, 'Anonymous', 'Hidden', '9000000002'],
+      ];
 
-  const rules: Record<string, string> = { 'women|Unsafe area': 'H2' };
-  const staff = OFFLINE_STAFF.map(({ pwh, ...rest }) => rest);
-  const reports: Report[] = raw.map((d, i) => {
-    const time = now - Math.round(d[5] * 864e5);
-    const tr = triageIssue(d[0], d[1], d[2]);
+  const reports: Report[] = raw.map((d) => {
+    const time = now - Math.round(d[6] * 864e5);
+    const tr = triageIssue(d[1], d[2], d[3]);
     return {
-      id: `R${1001 + i}`,
-      mod: d[0],
-      type: d[1],
-      text: d[2],
-      loc: d[3],
-      status: d[4],
+      id: d[0],
+      mod: d[1],
+      type: d[2],
+      text: d[3],
+      loc: d[4],
+      status: d[5],
       time,
-      anon: d[6],
-      by: d[7],
-      sid: d[8],
-      mobile: d[9],
+      anon: d[7],
+      by: d[8],
+      sid: d[9],
+      mobile: d[10],
       photo: null,
       to: '',
-      escalated: i === 3 || i === 5,
+      escalated: d[0] === 'R1002',
       ...tr,
-      log: d[4] === 'Resolved' ? [{ by: 'P1', t: resNotes[d[1]] || 'Issue inspected on site and resolved.', time: time + 36e5, st: 'Resolved' }] : [],
+      log:
+        d[5] === 'Resolved'
+          ? [{ by: isHce ? 'HC-M1' : 'GF-H1', t: 'Checked on site and resolved.', time: time + 36e5, st: 'Resolved' }]
+          : [],
       chat: [],
     };
   });
 
-  // Auto-assign balanced
   const notes: BootstrapPayload['notes'] = [];
   for (const r of reports) {
     const ruleTarget = rules[`${r.mod}|${r.type}`];
@@ -286,16 +214,7 @@ export function createInitialOfflineBootstrap(): BootstrapPayload {
       r.to = ruleTarget;
     } else {
       const candidates = staff.filter((s) => s.m === r.mod);
-      if (candidates.length) {
-        candidates.sort((a, b) => {
-          const oa = reports.filter((x) => x.to === a.id && x.status !== 'Resolved').length;
-          const ob = reports.filter((x) => x.to === b.id && x.status !== 'Resolved').length;
-          return oa - ob;
-        });
-        r.to = candidates[0].id;
-      } else {
-        r.to = 'none';
-      }
+      r.to = candidates[0]?.id || 'none';
     }
     if (r.to !== 'none') {
       notes.unshift({
@@ -308,7 +227,7 @@ export function createInitialOfflineBootstrap(): BootstrapPayload {
   }
 
   return {
-    college: OFFLINE_COLLEGES[0],
+    college: col,
     colleges: OFFLINE_COLLEGES,
     campuses: CAMPUSES,
     locs: LOCS,
@@ -322,48 +241,139 @@ export function createInitialOfflineBootstrap(): BootstrapPayload {
     },
     reports,
     sos: [],
-    contacts: [{ id: 1, name: 'Parent (Home)', ph: '9063405925', rel: 'Parent' }],
+    contacts: [
+      isHce
+        ? { id: 1, name: 'Parent (HCE)', ph: '8000000099', rel: 'Parent' }
+        : { id: 1, name: 'Parent (GFIT)', ph: '9000000099', rel: 'Parent' },
+    ],
     notifications: [
-      {
-        id: 'N1',
-        type: 'Safety Update',
-        title: 'Ground Pathway Lighting Inspection',
-        body: 'Maintenance & Security team scheduled street light replacement near North Campus Ground tonight at 7:00 PM.',
-        time: now - 18e5,
-        unread: true,
-      },
-      {
-        id: 'N2',
-        type: 'College Announcement',
-        title: 'Vignan Institute of Technology and Science — Safety Drive',
-        body: 'All students are encouraged to save emergency contacts in Safe Walk and report water/power leaks promptly.',
-        time: now - 72e5,
-        unread: true,
-      },
-      {
-        id: 'N3',
-        type: 'Administration Message',
-        title: '24/7 Subhadra Shakti & Medical Desk Active',
-        body: 'Direct coordinator call & WhatsApp routing is active across Main Campus, North Campus, and Hostel Zone.',
-        time: now - 216e5,
-        unread: false,
-      },
-      {
-        id: 'N4',
-        type: 'Report Update',
-        title: 'Report R1001 Resolved',
-        body: 'Water leakage at Block C 2nd floor washroom has been fixed by facilities team.',
-        time: now - 432e5,
-        unread: false,
-      },
+      isHce
+        ? {
+            id: 'N201',
+            type: 'College Announcement',
+            title: 'HCE Safety Portal Ready',
+            body: 'Welcome to Horizon College of Engineering CampusGuard.',
+            time: now - 18e5,
+            unread: true,
+          }
+        : {
+            id: 'N101',
+            type: 'College Announcement',
+            title: 'GFIT Safety Portal Ready',
+            body: 'Welcome to Greenfield Institute of Technology CampusGuard.',
+            time: now - 18e5,
+            unread: true,
+          },
     ],
     ann: {
-      text: 'Welcome to CampusGuard at Vignan Institute of Technology and Science. Report any campus, safety, or medical concern in 30 seconds.',
+      text: isHce
+        ? 'Welcome to Horizon College of Engineering. Report campus incidents or join student carpools safely.'
+        : 'Welcome to Greenfield Institute of Technology. Report any campus, safety, or medical concern in 30 seconds.',
       time: now - 36e5,
     },
     annDismissed: false,
     notes,
     rules,
     booking: null,
+    ridePools: isHce
+      ? [
+          {
+            id: 'RP201',
+            studentSid: 'HC101',
+            driverName: 'Rohan Verma',
+            driverMobile: '8000000001',
+            mode: 'Car',
+            fromLoc: 'Indiranagar',
+            toLoc: 'HCE Campus Gate',
+            departureTime: '08:15 AM',
+            seatsTotal: 3,
+            seatsLeft: 3,
+            vehicleInfo: 'Swift',
+            notes: 'Morning campus carpool',
+            status: 'Open',
+            passengers: [],
+            createdAt: now - 2400000,
+          },
+        ]
+      : [
+          {
+            id: 'RP101',
+            studentSid: 'GF101',
+            driverName: 'Aarav Sharma',
+            driverMobile: '9000000001',
+            mode: 'Bike',
+            fromLoc: 'Madhapur Metro',
+            toLoc: 'GFIT Main Gate',
+            departureTime: '08:20 AM',
+            seatsTotal: 1,
+            seatsLeft: 1,
+            vehicleInfo: 'Activa 6G',
+            notes: 'Spare helmet available',
+            status: 'Open',
+            passengers: [],
+            createdAt: now - 3600000,
+          },
+          {
+            id: 'RP102',
+            studentSid: 'GF102',
+            driverName: 'Diya Nair',
+            driverMobile: '9000000002',
+            mode: 'Car',
+            fromLoc: 'Gachibowli',
+            toLoc: 'GFIT Campus',
+            departureTime: '08:05 AM',
+            seatsTotal: 3,
+            seatsLeft: 2,
+            vehicleInfo: 'Baleno',
+            notes: 'Split fuel equally',
+            status: 'Open',
+            passengers: [],
+            createdAt: now - 1800000,
+          },
+        ],
+    questionPapers: isHce
+      ? [
+          {
+            id: 'PYQ201',
+            title: 'Operating Systems',
+            subjectCode: 'IS402',
+            subjectName: 'Operating Systems',
+            department: 'CSE',
+            semester: 'Sem 4',
+            examYear: '2024',
+            examType: 'End-Sem',
+            uploadedBy: 'Rohan Verma',
+            uploaderSid: 'HC101',
+            summaryTopics: 'Deadlocks, Banker Algorithm, Paging, Virtual Memory',
+            questions: [
+              '1. Compare FIFO, LRU, and Optimal page replacement.',
+              '2. Solve Banker safety sequence for 5 processes.',
+            ],
+            downloads: 14,
+            createdAt: now - 72000000,
+          },
+        ]
+      : [
+          {
+            id: 'PYQ101',
+            title: 'Data Structures & Algorithms',
+            subjectCode: 'CS301',
+            subjectName: 'Data Structures & Algorithms',
+            department: 'CSE',
+            semester: 'Sem 3',
+            examYear: '2024',
+            examType: 'End-Sem',
+            uploadedBy: 'Aarav Sharma',
+            uploaderSid: 'GF101',
+            summaryTopics: 'Trees, Graphs, AVL, Dijkstra, Hashing',
+            questions: [
+              '1. Compare BFS and DFS complexity.',
+              '2. Trace AVL rotations on 14, 17, 11, 7, 53.',
+            ],
+            downloads: 18,
+            createdAt: now - 86400000,
+          },
+        ],
+    emergencyBroadcasts: [],
   };
 }

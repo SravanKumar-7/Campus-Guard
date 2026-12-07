@@ -115,6 +115,8 @@ export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => voi
     { key: 'home', icon: '🏠', label: 'Home' },
     { key: 'quickReport', icon: '📝', label: 'Report an Issue' },
     { key: 'mine', icon: '📋', label: 'My Reports' },
+    { key: 'rides', icon: '🚗', label: 'Car & Bike Pool' },
+    { key: 'papers', icon: '📚', label: 'Question Papers' },
     { key: 'sos', icon: '🚨', label: 'Emergency SOS' },
     { key: 'walk', icon: '🚶', label: 'Safe Walk' },
     { key: 'call', icon: '📞', label: 'Safe Call' },

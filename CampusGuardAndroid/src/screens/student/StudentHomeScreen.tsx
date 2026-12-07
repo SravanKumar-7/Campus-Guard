@@ -11,7 +11,7 @@ export const StudentHomeScreen: React.FC<{
   onOpenMenu: () => void;
   onToggleNotif: () => void;
 }> = ({ onOpenMenu, onToggleNotif }) => {
-  const { data, setStudentScreen, setSelectedMod, setLastCreatedReportId, dismissAnnouncement } = useApp();
+  const { data, setStudentScreen, setSelectedMod, setLastCreatedReportId, dismissAnnouncement, setPreviewPhoto } = useApp();
   const user = (data.user as StudentUser) || { name: 'Student', mobile: '', sid: '' };
 
   const total = data.stats?.totalReports || data.reports.length || 1;
@@ -27,10 +27,48 @@ export const StudentHomeScreen: React.FC<{
   const last = myReports[0];
   const lastStaff = last ? data.staff.find((s) => s.id === last.to) : null;
   const wings = Object.entries(data.wings);
+  const activeBroadcasts = (data.emergencyBroadcasts || []).filter((b) => b.status === 'ACTIVE');
 
   return (
     <View>
       <StudentHeader title={user.name} subtitle={greeting} onOpenMenu={onOpenMenu} onToggleNotif={onToggleNotif} />
+
+      {activeBroadcasts.map((b) => (
+        <Card
+          key={b.id}
+          style={{
+            backgroundColor: '#fef2f2',
+            borderColor: '#fca5a5',
+            borderLeftWidth: 5,
+            borderLeftColor: COLORS.red,
+          }}
+        >
+          <View style={styles.rowBetween}>
+            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.red, flex: 1 }}>
+              🚨 {b.title}
+            </Text>
+            <Tag label={`${b.reportCount} Reports`} tone="High" />
+          </View>
+          <Text style={[styles.mutedText, { color: COLORS.ink, fontFamily: FONTS.sansSemiBold, marginTop: 4 }]}>
+            📍 {b.loc} · {b.verifiedBy === 'AI_EVIDENCE_ENGINE' ? `🤖 AI Verified Real (${b.aiConfidence}%)` : '🛡️ Admin Verified'}
+          </Text>
+          <Text style={[styles.mutedText, { color: COLORS.inkDark, marginTop: 4 }]}>{b.description}</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            <AppButton
+              title="📞 Call 112"
+              small
+              variant="red"
+              onPress={() => {
+                const { dialNumber } = require('../../native/CampusNative');
+                dialNumber('112');
+              }}
+            />
+            {b.mediaUrl ? (
+              <AppButton title="View Evidence" small variant="ghost" onPress={() => setPreviewPhoto(b.mediaUrl)} />
+            ) : null}
+          </View>
+        </Card>
+      ))}
 
       <Card>
         <View style={styles.rowBetween}>
@@ -124,6 +162,36 @@ export const StudentHomeScreen: React.FC<{
             <Text style={styles.toolLabel}>{t.label}</Text>
           </TouchableOpacity>
         ))}
+      </View>
+
+      <SectionLabel text="Campus Utilities & Commute" />
+      <View style={styles.toolsGrid}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.toolTile}
+          onPress={() => setStudentScreen('rides')}
+        >
+          <Text style={{ fontSize: 20 }}>🚗</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.toolLabel}>Car & Bike Pool</Text>
+            <Text style={[styles.mutedText, { fontSize: 11 }]} numberOfLines={1}>
+              {(data.ridePools || []).filter((r) => r.seatsLeft > 0).length} rides open
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.toolTile}
+          onPress={() => setStudentScreen('papers')}
+        >
+          <Text style={{ fontSize: 20 }}>📚</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.toolLabel}>Question Papers</Text>
+            <Text style={[styles.mutedText, { fontSize: 11 }]} numberOfLines={1}>
+              {(data.questionPapers || []).length} PYQ papers
+            </Text>
+          </View>
+        </TouchableOpacity>
       </View>
 
       {last ? (

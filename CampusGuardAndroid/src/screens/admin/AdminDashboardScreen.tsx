@@ -30,6 +30,10 @@ export const AdminDashboardScreen: React.FC = () => {
     publishAnnouncement,
     adminChatMsgs,
     askAdminAi,
+    approveReportBroadcast,
+    rejectReportBroadcast,
+    resolveEmergencyBroadcast,
+    setPreviewPhoto,
   } = useApp();
 
   const insets = useSafeAreaInsets();
@@ -42,7 +46,7 @@ export const AdminDashboardScreen: React.FC = () => {
   const open = R.filter((r) => r.status !== 'Resolved');
   const actSos = data.sos.filter((s) => s.status === 'Active');
   const escReports = R.filter((r) => r.escalated && r.status !== 'Resolved');
-  const keyStaff = data.staff.filter((s) => ['H1', 'W1', 'M2', 'D1'].includes(s.id));
+  const keyStaff = data.staff.slice(0, 4);
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'Unassigned';
 
   const navItems: Array<{ key: AdminPane; icon: string; label: string; badge?: number }> = [
@@ -149,6 +153,74 @@ export const AdminDashboardScreen: React.FC = () => {
             </Text>
           </View>
         ))}
+      </Card>
+
+      <Card style={{ borderLeftWidth: 5, borderLeftColor: '#f59e0b' }}>
+        <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+          <Text style={styles.cardH3}>🤖 Emergency Broadcast Approval Queue</Text>
+          <Tag
+            label={`${R.filter((r) => r.broadcastStatus === 'PENDING_ADMIN').length} Pending`}
+            tone={R.some((r) => r.broadcastStatus === 'PENDING_ADMIN') ? 'Medium' : 'Low'}
+          />
+        </View>
+        {R.filter((r) => r.broadcastStatus === 'PENDING_ADMIN').length === 0 ? (
+          <Text style={styles.muted}>
+            No reports awaiting manual campus broadcast verification.
+          </Text>
+        ) : (
+          R.filter((r) => r.broadcastStatus === 'PENDING_ADMIN').map((r) => (
+            <View key={r.id} style={styles.escItem}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.bold}>
+                  {r.id} · {r.type} ({r.loc})
+                </Text>
+                <Tag label={`${r.clusterCount || 1} Report(s)`} tone="High" />
+              </View>
+              <Text style={styles.muted}>{r.text}</Text>
+              {r.aiVerification ? (
+                <Text style={[styles.muted, { marginTop: 4 }]}>
+                  AI Check: {r.aiVerification.status} ({r.aiVerification.confidence}%) — {r.aiVerification.reason}
+                </Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <AppButton title="✓ Approve & Broadcast" small variant="red" onPress={() => approveReportBroadcast(r.id)} />
+                <AppButton title="✕ Dismiss" small variant="ghost" onPress={() => rejectReportBroadcast(r.id)} />
+                {r.photo && !r.mediaMeta?.isVideo ? (
+                  <AppButton title="View Photo" small variant="ghost" onPress={() => setPreviewPhoto(r.photo)} />
+                ) : null}
+              </View>
+            </View>
+          ))
+        )}
+      </Card>
+
+      <Card>
+        <View style={[styles.rowBetween, { marginBottom: 8 }]}>
+          <Text style={styles.cardH3}>📢 Active Campus-Wide Broadcasts</Text>
+          <Tag
+            label={`${(data.emergencyBroadcasts || []).filter((b) => b.status === 'ACTIVE').length} Live`}
+            tone={(data.emergencyBroadcasts || []).some((b) => b.status === 'ACTIVE') ? 'High' : 'Low'}
+          />
+        </View>
+        {(data.emergencyBroadcasts || []).filter((b) => b.status === 'ACTIVE').length === 0 ? (
+          <Text style={styles.muted}>No active emergency campus-wide broadcasts.</Text>
+        ) : (
+          (data.emergencyBroadcasts || [])
+            .filter((b) => b.status === 'ACTIVE')
+            .map((b) => (
+              <View key={b.id} style={styles.trow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bold}>
+                    {b.title} · {b.loc}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {b.verifiedBy === 'AI_EVIDENCE_ENGINE' ? `🤖 AI Auto-Verified (${b.aiConfidence}%)` : '🛡️ Admin Approved'} · {b.reportCount} report(s)
+                  </Text>
+                </View>
+                <AppButton title="Resolve Alert" small onPress={() => resolveEmergencyBroadcast(b.id)} />
+              </View>
+            ))
+        )}
       </Card>
     </View>
   );

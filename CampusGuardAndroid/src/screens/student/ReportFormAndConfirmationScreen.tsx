@@ -8,9 +8,11 @@ import {
   campusOf,
   formatPhone,
   triageIssue,
+  verifyEvidenceAuthenticity,
 } from '../../constants/campusData';
+import { MediaMeta } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { dialNumber, openWhatsApp, pickImageAsDataUrl } from '../../native/CampusNative';
+import { dialNumber, openWhatsApp, pickMediaEvidence } from '../../native/CampusNative';
 import { AppButton, Card, SwitchRow, Tag } from '../../components/UI';
 
 export const ReportFormScreen: React.FC = () => {
@@ -29,15 +31,28 @@ export const ReportFormScreen: React.FC = () => {
   const [loc, setLoc] = useState<string>(LOCS[0]);
   const [text, setText] = useState<string>('');
   const [photo, setPhoto] = useState<string | null>(null);
+  const [mediaMeta, setMediaMeta] = useState<MediaMeta | null>(null);
   const [anon, setAnon] = useState<boolean>(anonDefault);
   const [submitting, setSubmitting] = useState(false);
 
   const pct = 33 + (issueType ? 33 : 0) + (text.trim().length >= 10 ? 34 : 0);
   const ai = text.trim().length >= 10 ? triageIssue(selectedMod, issueType, text) : null;
+  const aiMediaCheck = photo
+    ? verifyEvidenceAuthenticity({
+        type: issueType,
+        text,
+        photo,
+        mediaMeta,
+        clusterCount: 1,
+      })
+    : null;
 
-  const handleAttachPhoto = async (source: 'camera' | 'gallery') => {
-    const uri = await pickImageAsDataUrl(source);
-    if (uri) setPhoto(uri);
+  const handleAttachMedia = async (source: 'camera' | 'gallery', kind: 'photo' | 'video') => {
+    const picked = await pickMediaEvidence(source, kind);
+    if (picked) {
+      setPhoto(picked.uri);
+      setMediaMeta(picked.meta);
+    }
   };
 
   const handleSubmit = async () => {
@@ -51,6 +66,7 @@ export const ReportFormScreen: React.FC = () => {
       loc,
       anon,
       photo,
+      mediaMeta,
     });
     setSubmitting(false);
   };
@@ -166,19 +182,63 @@ export const ReportFormScreen: React.FC = () => {
       <View style={styles.dropBox}>
         {photo ? (
           <>
-            <Image source={{ uri: photo }} style={styles.previewImg} resizeMode="cover" />
-            <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8 }}>
-              <AppButton title="📷 Retake" small variant="ghost" onPress={() => handleAttachPhoto('camera')} />
-              <AppButton title="🖼️ Gallery" small variant="ghost" onPress={() => handleAttachPhoto('gallery')} />
-              <AppButton title="Remove" small variant="ghost" onPress={() => setPhoto(null)} />
+            {mediaMeta?.isVideo ? (
+              <View style={{ alignItems: 'center', paddingVertical: 14, gap: 4 }}>
+                <Text style={{ fontSize: 32 }}>🎥</Text>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
+                  Video Evidence Attached
+                </Text>
+                <Text style={styles.muted}>
+                  {mediaMeta.fileName || 'video.mp4'}
+                  {mediaMeta.duration ? ` · ${Math.round(mediaMeta.duration)}s` : ''}
+                </Text>
+              </View>
+            ) : (
+              <Image source={{ uri: photo }} style={styles.previewImg} resizeMode="cover" />
+            )}
+            {aiMediaCheck ? (
+              <View style={{ marginTop: 8, alignItems: 'center', gap: 4 }}>
+                <Tag
+                  label={
+                    aiMediaCheck.status === 'VERIFIED_REAL'
+                      ? `🤖 AI Evidence Check: Real (${aiMediaCheck.confidence}%)`
+                      : aiMediaCheck.status === 'SUSPECTED_AI_FAKE'
+                        ? `⚠️ AI Flagged Synthetic/Edited (${aiMediaCheck.confidence}%)`
+                        : '⏳ Pending Verification'
+                  }
+                  tone={
+                    aiMediaCheck.status === 'VERIFIED_REAL'
+                      ? 'Low'
+                      : aiMediaCheck.status === 'SUSPECTED_AI_FAKE'
+                        ? 'High'
+                        : 'Medium'
+                  }
+                />
+                <Text style={[styles.muted, { fontSize: 11.5, textAlign: 'center' }]}>{aiMediaCheck.reason}</Text>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+              <AppButton title="📷 Camera" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
+              <AppButton title="🎥 Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
+              <AppButton
+                title="Remove"
+                small
+                variant="ghost"
+                onPress={() => {
+                  setPhoto(null);
+                  setMediaMeta(null);
+                }}
+              />
             </View>
           </>
         ) : (
           <View style={{ alignItems: 'center', gap: 8 }}>
-            <Text style={styles.muted}>📷 Add Photo Evidence (optional)</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <AppButton title="Take Photo" small variant="ghost" onPress={() => handleAttachPhoto('camera')} />
-              <AppButton title="Choose Gallery" small variant="ghost" onPress={() => handleAttachPhoto('gallery')} />
+            <Text style={styles.muted}>📷🎥 Add Photo or Video Evidence (AI-verified for emergencies)</Text>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <AppButton title="Take Photo" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
+              <AppButton title="Record Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
+              <AppButton title="Gallery Photo" small variant="ghost" onPress={() => handleAttachMedia('gallery', 'photo')} />
+              <AppButton title="Gallery Video" small variant="ghost" onPress={() => handleAttachMedia('gallery', 'video')} />
             </View>
           </View>
         )}
@@ -268,6 +328,48 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
           </View>
         ))}
       </Card>
+
+      {r.aiVerification ? (
+        <Card
+          style={{
+            backgroundColor:
+              r.broadcastStatus === 'AUTO_AI_BROADCAST' ? '#fef2f2' : '#fffbeb',
+            borderColor:
+              r.broadcastStatus === 'AUTO_AI_BROADCAST' ? '#fca5a5' : '#fde68a',
+          }}
+        >
+          <Text style={styles.eb}>AI EMERGENCY &amp; AUTHENTICITY CHECK</Text>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 4, marginBottom: 6 }}>
+            <Tag
+              label={
+                r.aiVerification.status === 'VERIFIED_REAL'
+                  ? `🤖 Real Evidence (${r.aiVerification.confidence}%)`
+                  : r.aiVerification.status === 'SUSPECTED_AI_FAKE'
+                    ? `⚠️ Flagged AI/Fake (${r.aiVerification.confidence}%)`
+                    : '⏳ Evidence Needed'
+              }
+              tone={
+                r.aiVerification.status === 'VERIFIED_REAL'
+                  ? 'Low'
+                  : r.aiVerification.status === 'SUSPECTED_AI_FAKE'
+                    ? 'High'
+                    : 'Medium'
+              }
+            />
+            <Tag label={`${r.clusterCount || 1} Crowd Report(s)`} tone={r.clusterCount && r.clusterCount >= 2 ? 'High' : 'default'} />
+          </View>
+          <Text style={styles.muted}>{r.aiVerification.reason}</Text>
+          {r.broadcastStatus === 'AUTO_AI_BROADCAST' ? (
+            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12.5, color: COLORS.red, marginTop: 6 }}>
+              🚨 Critical emergency auto-broadcasted to all student dashboards!
+            </Text>
+          ) : r.broadcastStatus === 'PENDING_ADMIN' ? (
+            <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 12.5, color: COLORS.amber, marginTop: 6 }}>
+              🛡️ Sent to Admin Safety Ops for manual verification before campus-wide broadcast.
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
 
       <AppButton title="Track in My Reports" onPress={() => setLastCreatedReportId(null)} />
     </View>

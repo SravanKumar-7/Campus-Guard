@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from './src/constants/theme';
 import { COLLEGE_NAME } from './src/constants/campusData';
 import { AppProvider, useApp } from './src/context/AppContext';
-import { GradientBox, ImagePreviewModal, ToastBanner } from './src/components/UI';
+import { dialNumber } from './src/native/CampusNative';
+import { AppButton, GradientBox, ImagePreviewModal, Tag, ToastBanner } from './src/components/UI';
 import {
   NotificationsModal,
   StudentBottomNav,
@@ -21,6 +22,8 @@ import {
   HelplinesScreen,
   StudentProfileScreen,
 } from './src/screens/student/AidHelplineProfileScreens';
+import { RidePoolScreen } from './src/screens/student/RidePoolScreen';
+import { QuestionPapersScreen } from './src/screens/student/QuestionPapersScreen';
 import { CoordinatorDashboardScreen } from './src/screens/admin/CoordinatorDashboardScreen';
 import { AdminDashboardScreen } from './src/screens/admin/AdminDashboardScreen';
 
@@ -38,6 +41,8 @@ const RootShell: React.FC = () => {
     toastMsg,
     previewPhoto,
     setPreviewPhoto,
+    activeEmergencyPopup,
+    dismissEmergencyPopup,
   } = useApp();
 
   const insets = useSafeAreaInsets();
@@ -126,6 +131,10 @@ const RootShell: React.FC = () => {
         return <FirstAidScreen {...props} />;
       case 'care':
         return <HelplinesScreen {...props} />;
+      case 'rides':
+        return <RidePoolScreen {...props} />;
+      case 'papers':
+        return <QuestionPapersScreen {...props} />;
       case 'profile':
         return <StudentProfileScreen {...props} />;
       case 'home':
@@ -168,6 +177,58 @@ const RootShell: React.FC = () => {
 
       <ToastBanner message={toastMsg} />
       <ImagePreviewModal uri={previewPhoto} onClose={() => setPreviewPhoto(null)} />
+
+      <Modal
+        visible={Boolean(activeEmergencyPopup)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (activeEmergencyPopup) dismissEmergencyPopup(activeEmergencyPopup.id);
+        }}
+      >
+        <View style={styles.emergBackdrop}>
+          <View style={styles.emergCard}>
+            <GradientBox colors={[COLORS.red, '#dc2626']} borderRadius={16} style={styles.emergHeader}>
+              <Text style={styles.emergBadge}>🚨 CAMPUS EMERGENCY ALERT</Text>
+              <Text style={styles.emergTitle}>{activeEmergencyPopup?.title}</Text>
+              <Text style={styles.emergLoc}>📍 {activeEmergencyPopup?.loc}</Text>
+            </GradientBox>
+            <View style={styles.emergBody}>
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                <Tag label={`${activeEmergencyPopup?.reportCount || 1} Crowd Reports`} tone="High" />
+                <Tag
+                  label={
+                    activeEmergencyPopup?.verifiedBy === 'AI_EVIDENCE_ENGINE'
+                      ? `🤖 AI Verified Real (${activeEmergencyPopup.aiConfidence}%)`
+                      : '🛡️ Admin Approved'
+                  }
+                  tone="Low"
+                />
+              </View>
+              <Text style={styles.emergDesc}>{activeEmergencyPopup?.description}</Text>
+              {activeEmergencyPopup?.aiReason ? (
+                <Text style={styles.emergReason}>{activeEmergencyPopup.aiReason}</Text>
+              ) : null}
+              {activeEmergencyPopup?.mediaUrl && !activeEmergencyPopup.mediaUrl.startsWith('data:video') ? (
+                <Image
+                  source={{ uri: activeEmergencyPopup.mediaUrl }}
+                  style={styles.emergImg}
+                  resizeMode="cover"
+                />
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                <AppButton title="📞 Call 112" small variant="red" onPress={() => dialNumber('112')} style={{ flex: 1 }} />
+                <AppButton title="🚑 108" small variant="dark" onPress={() => dialNumber('108')} style={{ flex: 1 }} />
+              </View>
+              <AppButton
+                title="Acknowledge Alert"
+                variant="ghost"
+                onPress={() => activeEmergencyPopup && dismissEmergencyPopup(activeEmergencyPopup.id)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {!splashDone ? (
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: splashOpacity, zIndex: 200 }]}>
@@ -227,5 +288,63 @@ const styles = StyleSheet.create({
     color: '#d9d8ff',
     marginTop: 4,
     textAlign: 'center',
+  },
+  emergBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  emergCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 10,
+    borderWidth: 2,
+    borderColor: '#fca5a5',
+  },
+  emergHeader: {
+    padding: 14,
+  },
+  emergBadge: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11.5,
+    color: '#fee2e2',
+    letterSpacing: 0.7,
+  },
+  emergTitle: {
+    fontFamily: FONTS.display,
+    fontSize: 20,
+    color: '#ffffff',
+    marginTop: 4,
+  },
+  emergLoc: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 13,
+    color: '#fff1f2',
+    marginTop: 2,
+  },
+  emergBody: {
+    padding: 10,
+    gap: 8,
+  },
+  emergDesc: {
+    fontFamily: FONTS.sans,
+    fontSize: 13.5,
+    color: COLORS.inkDark,
+    lineHeight: 19,
+  },
+  emergReason: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    color: COLORS.green,
+    backgroundColor: COLORS.greenBg,
+    borderRadius: 10,
+    padding: 8,
+  },
+  emergImg: {
+    width: '100%',
+    height: 150,
+    borderRadius: 12,
+    backgroundColor: '#f1f5f9',
   },
 });

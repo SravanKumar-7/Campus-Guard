@@ -10,6 +10,8 @@ const studentRoutes = require('./routes/student');
 const reportRoutes = require('./routes/reports');
 const sosRoutes = require('./routes/sos');
 const adminRoutes = require('./routes/admin');
+const rideRoutes = require('./routes/rides');
+const paperRoutes = require('./routes/papers');
 
 function getLanIp() {
   const nets = os.networkInterfaces();
@@ -47,6 +49,8 @@ function createApp() {
       bootstrap: 'GET /api/bootstrap',
       reports: 'POST /api/reports',
       sos: 'POST /api/sos',
+      rides: 'GET/POST /api/rides',
+      papers: 'GET/POST /api/papers',
     },
   };
 
@@ -62,6 +66,8 @@ function createApp() {
   app.use('/api/reports', reportRoutes);
   app.use('/api/sos', sosRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/rides', rideRoutes);
+  app.use('/api/papers', paperRoutes);
 
   app.use((err, req, res, next) => {
     console.error(err);

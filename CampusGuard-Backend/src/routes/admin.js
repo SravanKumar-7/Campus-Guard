@@ -7,12 +7,16 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const router = express.Router();
 
 router.post('/rebalance', authenticate, requireRole('admin'), (req, res) => {
-  const info = db.prepare("UPDATE reports SET assigned_to = NULL WHERE status != 'Resolved' AND man = 0").run();
-  autoAssignUnassigned(false);
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const info = db
+    .prepare("UPDATE reports SET assigned_to = NULL WHERE college_code = ? AND status != 'Resolved' AND man = 0")
+    .run(collegeCode);
+  autoAssignUnassigned(false, collegeCode);
   return res.json({ rebalanced: info.changes });
 });
 
 router.post('/staff', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
   const n = String(req.body.name || '').trim();
   const r = String(req.body.role || '').trim();
   const ph = String(req.body.ph || '').trim();
@@ -20,13 +24,14 @@ router.post('/staff', authenticate, requireRole('admin'), (req, res) => {
   if (!n || !r || !/^\d{10}$/.test(ph)) {
     return res.status(400).json({ error: 'Enter full name, role, and 10-digit mobile number' });
   }
-  const cid = `CRD${Math.floor(100 + Math.random() * 900)}`;
+  const cid = `${collegeCode.slice(0, 2)}-C${Math.floor(10 + Math.random() * 90)}`;
   const tempPassword = Math.random().toString(36).slice(2, 10);
   const id = `X${Date.now() % 100000}`;
   const pwh = sha256(`k|${cid}|${tempPassword}`);
 
-  db.prepare('INSERT INTO staff (id, n, r, m, ph, cid, pwh, sos) VALUES (?, ?, ?, ?, ?, ?, ?, 0)').run(
+  db.prepare('INSERT INTO staff (id, college_code, n, r, m, ph, cid, pwh, sos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)').run(
     id,
+    collegeCode,
     n,
     r,
     m,
@@ -35,7 +40,7 @@ router.post('/staff', authenticate, requireRole('admin'), (req, res) => {
     pwh
   );
 
-  const staff = db.prepare('SELECT * FROM staff').all().map(mapStaffPublic);
+  const staff = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode).map(mapStaffPublic);
   return res.status(201).json({
     staffMember: staff.find((x) => x.id === id),
     cid,
@@ -45,10 +50,14 @@ router.post('/staff', authenticate, requireRole('admin'), (req, res) => {
 });
 
 router.delete('/staff/:id', authenticate, requireRole('admin'), (req, res) => {
-  db.prepare('DELETE FROM staff WHERE id = ?').run(req.params.id);
-  db.prepare("UPDATE reports SET assigned_to = NULL WHERE assigned_to = ? AND status != 'Resolved'").run(req.params.id);
-  autoAssignUnassigned(false);
-  const staff = db.prepare('SELECT * FROM staff').all().map(mapStaffPublic);
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  db.prepare('DELETE FROM staff WHERE id = ? AND college_code = ?').run(req.params.id, collegeCode);
+  db.prepare("UPDATE reports SET assigned_to = NULL WHERE college_code = ? AND assigned_to = ? AND status != 'Resolved'").run(
+    collegeCode,
+    req.params.id
+  );
+  autoAssignUnassigned(false, collegeCode);
+  const staff = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode).map(mapStaffPublic);
   return res.json({ staff });
 });
 
@@ -90,35 +99,47 @@ router.post('/wings', authenticate, requireRole('admin'), (req, res) => {
 });
 
 router.put('/rules', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
   const { ruleKey, staffId } = req.body;
   if (!ruleKey) return res.status(400).json({ error: 'ruleKey required' });
+  const scopedKey = `${collegeCode}|${ruleKey}`;
   if (staffId) {
-    db.prepare('INSERT INTO routing_rules (rule_key, staff_id) VALUES (?, ?) ON CONFLICT(rule_key) DO UPDATE SET staff_id = excluded.staff_id').run(
-      ruleKey,
-      staffId
-    );
+    db.prepare(
+      'INSERT INTO routing_rules (rule_key, college_code, staff_id) VALUES (?, ?, ?) ON CONFLICT(rule_key) DO UPDATE SET staff_id = excluded.staff_id'
+    ).run(scopedKey, collegeCode, staffId);
   } else {
-    db.prepare('DELETE FROM routing_rules WHERE rule_key = ?').run(ruleKey);
+    db.prepare('DELETE FROM routing_rules WHERE rule_key = ?').run(scopedKey);
   }
   const [mod, type] = String(ruleKey).split('|');
-  db.prepare("UPDATE reports SET assigned_to = NULL WHERE status != 'Resolved' AND man = 0 AND mod = ? AND type = ?").run(mod, type);
-  autoAssignUnassigned(false);
+  db.prepare("UPDATE reports SET assigned_to = NULL WHERE college_code = ? AND status != 'Resolved' AND man = 0 AND mod = ? AND type = ?").run(
+    collegeCode,
+    mod,
+    type
+  );
+  autoAssignUnassigned(false, collegeCode);
 
   const rules = Object.fromEntries(
-    db.prepare('SELECT rule_key, staff_id FROM routing_rules').all().map((x) => [x.rule_key, x.staff_id])
+    db
+      .prepare('SELECT rule_key, staff_id FROM routing_rules WHERE college_code = ?')
+      .all(collegeCode)
+      .map((x) => [x.rule_key.replace(`${collegeCode}|`, ''), x.staff_id])
   );
   return res.json({ rules });
 });
 
 router.post('/announcements', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const col = db.prepare('SELECT name FROM colleges WHERE code = ?').get(collegeCode);
+  const colName = col ? col.name : COLLEGE_NAME;
   const text = String(req.body.text || '').trim();
   if (!text) return res.status(400).json({ error: 'Write the announcement text first' });
   const now = Date.now();
-  db.prepare('INSERT INTO announcements (text, time, dismissed) VALUES (?, ?, 0)').run(text, now);
-  db.prepare('INSERT INTO notifications (id, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, 1)').run(
+  db.prepare('INSERT INTO announcements (college_code, text, time, dismissed) VALUES (?, ?, ?, 0)').run(collegeCode, text, now);
+  db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
     `N${now}`,
+    collegeCode,
     'College Announcement',
-    COLLEGE_NAME,
+    colName,
     text,
     now
   );
@@ -126,9 +147,12 @@ router.post('/announcements', authenticate, requireRole('admin'), (req, res) => 
 });
 
 router.get('/export-csv', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
   const wings = Object.fromEntries(db.prepare('SELECT key_name, n FROM wings').all().map((w) => [w.key_name, w.n]));
-  const staff = Object.fromEntries(db.prepare('SELECT id, n FROM staff').all().map((s) => [s.id, s.n]));
-  const rows = db.prepare('SELECT * FROM reports ORDER BY time DESC').all();
+  const staff = Object.fromEntries(
+    db.prepare('SELECT id, n FROM staff WHERE college_code = ?').all(collegeCode).map((s) => [s.id, s.n])
+  );
+  const rows = db.prepare('SELECT * FROM reports WHERE college_code = ? ORDER BY time DESC').all(collegeCode);
   const header = 'id,wing,issue,campus,block,priority,status,coordinator,reporter,time';
   const lines = rows.map((r) =>
     [
@@ -150,9 +174,14 @@ router.get('/export-csv', authenticate, requireRole('admin'), (req, res) => {
 });
 
 router.post('/ai-chat', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const col = db.prepare('SELECT name FROM colleges WHERE code = ?').get(collegeCode);
+  const colName = col ? col.name : COLLEGE_NAME;
   const q = String(req.body.query || '').toLowerCase();
-  const R = db.prepare('SELECT * FROM reports').all();
-  const staff = Object.fromEntries(db.prepare('SELECT id, n FROM staff').all().map((s) => [s.id, s.n]));
+  const R = db.prepare('SELECT * FROM reports WHERE college_code = ?').all(collegeCode);
+  const staff = Object.fromEntries(
+    db.prepare('SELECT id, n FROM staff WHERE college_code = ?').all(collegeCode).map((s) => [s.id, s.n])
+  );
   const open = R.filter((r) => r.status !== 'Resolved');
   const hi = open.filter((r) => r.p === 'High');
   const resCount = R.filter((r) => r.status === 'Resolved').length;
@@ -175,14 +204,14 @@ router.post('/ai-chat', authenticate, requireRole('admin'), (req, res) => {
         .map(([c, bs]) => `• ${c}: ${R.filter((r) => bs.includes(r.loc)).length} reports`)
         .join('\n');
   } else if (/sos|escalat/.test(q)) {
-    const act = db.prepare("SELECT COUNT(*) as c FROM sos_alerts WHERE status = 'Active'").get().c;
+    const act = db.prepare("SELECT COUNT(*) as c FROM sos_alerts WHERE college_code = ? AND status = 'Active'").get(collegeCode).c;
     const escN = open.filter((r) => r.escalated).length;
     answer = `Active SOS Alerts: ${act}.\nEscalated Open Reports: ${escN}.\nTotal Pending Reports: ${open.length}.`;
   } else if (/resolv|rate|stat|summary|overview/.test(q)) {
     const rate = R.length ? Math.round((resCount / R.length) * 100) : 0;
-    answer = `${COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
+    answer = `${colName} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
   } else {
-    answer = `Here is the live status for ${COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
+    answer = `Here is the live status for ${colName}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
   }
 
   return res.json({ answer });

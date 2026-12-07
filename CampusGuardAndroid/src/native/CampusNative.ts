@@ -1,6 +1,7 @@
 import { Alert, Linking, NativeModules, PermissionsAndroid, Platform, Share, Vibration } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import { MediaMeta } from '../types';
 
 const NativeBridge = NativeModules.CampusNative as
   | {
@@ -68,8 +69,20 @@ export async function getCurrentCoords(): Promise<{ lat: number; lng: number; li
           lng: Number(pos.coords.longitude.toFixed(6)),
           live: true,
         }),
-      () => resolve({ lat: 17.3457, lng: 78.7214, live: false }),
-      { enableHighAccuracy: true, timeout: 4500, maximumAge: 5000 }
+      () => {
+        // Retry with network/Wi-Fi coarse location for reliable indoor lock on phones
+        Geolocation.getCurrentPosition(
+          (pos2) =>
+            resolve({
+              lat: Number(pos2.coords.latitude.toFixed(6)),
+              lng: Number(pos2.coords.longitude.toFixed(6)),
+              live: true,
+            }),
+          () => resolve({ lat: 17.3457, lng: 78.7214, live: false }),
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+        );
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 10000 }
     );
   });
 }
@@ -170,22 +183,49 @@ export async function openSosSms(phones: string[], message: string) {
 }
 
 export async function pickImageAsDataUrl(source: 'camera' | 'gallery'): Promise<string | null> {
+  const res = await pickMediaEvidence(source, 'photo');
+  return res ? res.uri : null;
+}
+
+export async function pickMediaEvidence(
+  source: 'camera' | 'gallery',
+  kind: 'photo' | 'video' = 'photo'
+): Promise<{ uri: string; meta: MediaMeta } | null> {
   const ok = await requestMediaPermissions(source === 'camera');
   if (!ok) {
-    Alert.alert('Permission Required', 'Please grant Camera/Photos permission to attach an image.');
+    Alert.alert('Permission Required', 'Please grant Camera/Photos permission to attach evidence.');
     return null;
   }
   const fn = source === 'camera' ? launchCamera : launchImageLibrary;
   const result = await fn({
-    mediaType: 'photo',
+    mediaType: kind,
     maxWidth: 720,
     maxHeight: 720,
     quality: 0.7,
-    includeBase64: true,
+    videoQuality: 'medium',
+    durationLimit: 30,
+    includeBase64: kind === 'photo',
   });
   if (result.didCancel || !result.assets?.[0]) return null;
   const asset = result.assets[0];
-  if (!asset.base64) return null;
-  const mime = asset.type || 'image/jpeg';
-  return `data:${mime};base64,${asset.base64}`;
+  const isVideo = kind === 'video' || Boolean(asset.type?.startsWith('video/'));
+  const uri =
+    !isVideo && asset.base64
+      ? `data:${asset.type || 'image/jpeg'};base64,${asset.base64}`
+      : asset.uri || '';
+  if (!uri) return null;
+
+  return {
+    uri,
+    meta: {
+      fileName: asset.fileName || (isVideo ? 'VID_evidence.mp4' : 'IMG_evidence.jpg'),
+      mimeType: asset.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
+      width: asset.width,
+      height: asset.height,
+      fileSize: asset.fileSize,
+      duration: asset.duration,
+      isVideo,
+      uri: asset.uri,
+    },
+  };
 }

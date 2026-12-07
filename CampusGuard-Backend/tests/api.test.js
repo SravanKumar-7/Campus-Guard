@@ -60,39 +60,51 @@ async function run() {
     assert.strictEqual(health.status, 200);
     assert.strictEqual(health.data.ok, true);
 
-    // 0. Multi-college directory check
+    // 0. Strict 2-college directory check
     const cols = await request(port, 'GET', '/api/auth/colleges');
     assert.strictEqual(cols.status, 200);
-    assert.ok(cols.data.colleges.some((c) => c.code === 'CAMPUS01' && c.enabled === true));
-    assert.ok(cols.data.colleges.some((c) => c.code === 'CAMPUS06' && c.enabled === false));
+    assert.strictEqual(cols.data.colleges.length, 2);
+    assert.ok(cols.data.colleges.some((c) => c.code === 'GFIT' && c.enabled === true));
+    assert.ok(cols.data.colleges.some((c) => c.code === 'HCE' && c.enabled === true));
 
-    const disabledOtp = await request(port, 'POST', '/api/auth/student/send-otp', {
-      collegeCode: 'CAMPUS06',
-      mobile: '9063405925',
-      sid: 'VITS-2201',
+    // Cross-college student login MUST fail! (GF101 trying to log into HCE)
+    const crossStudent = await request(port, 'POST', '/api/auth/student/send-otp', {
+      collegeCode: 'HCE',
+      mobile: '9000000001',
+      sid: 'GF101',
     });
-    assert.strictEqual(disabledOtp.status, 403);
+    assert.strictEqual(crossStudent.status, 404);
 
-    // 1. Student OTP login flow
+    // Cross-college coordinator login MUST fail! (GF-C1 trying to log into HCE)
+    const crossCoord = await request(port, 'POST', '/api/auth/coordinator/login', {
+      collegeCode: 'HCE',
+      cid: 'GF-C1',
+      password: '1234',
+    });
+    assert.strictEqual(crossCoord.status, 401);
+
+    // 1. Student OTP login flow for College 1 (GFIT)
     const otpReq = await request(port, 'POST', '/api/auth/student/send-otp', {
-      collegeCode: 'CAMPUS01',
-      mobile: '9063405925',
-      sid: 'VITS-2201',
+      collegeCode: 'GFIT',
+      mobile: '9000000001',
+      sid: 'GF101',
     });
     assert.strictEqual(otpReq.status, 200);
     assert.ok(otpReq.data.debugOtp);
 
     const verifyReq = await request(port, 'POST', '/api/auth/student/verify-otp', {
-      mobile: '9063405925',
-      sid: 'VITS-2201',
+      collegeCode: 'GFIT',
+      mobile: '9000000001',
+      sid: 'GF101',
       otp: otpReq.data.debugOtp,
     });
     assert.strictEqual(verifyReq.status, 200);
     assert.ok(verifyReq.data.token);
     const studentToken = verifyReq.data.token;
     assert.strictEqual(verifyReq.data.bootstrap.role, 'student');
+    assert.strictEqual(verifyReq.data.bootstrap.college.code, 'GFIT');
 
-    // 2. Submit Report + AI triage + Auto-assign
+    // 2. Submit Report + AI triage + Auto-assign (GFIT coordinator)
     const repReq = await request(
       port,
       'POST',
@@ -109,7 +121,7 @@ async function run() {
     assert.strictEqual(repReq.status, 201);
     assert.strictEqual(repReq.data.report.mod, 'women');
     assert.strictEqual(repReq.data.report.p, 'Medium');
-    assert.strictEqual(repReq.data.assignedCoordinator.id, 'H2');
+    assert.strictEqual(repReq.data.assignedCoordinator.id, 'GF-H1');
 
     // 3. Trusted Contacts + Counselling Booking
     const addContact = await request(
@@ -131,7 +143,7 @@ async function run() {
       port,
       'POST',
       '/api/sos',
-      { lat: 17.3461, lng: 78.722, targets: ['Parent (Home)'] },
+      { lat: 17.3461, lng: 78.722, targets: ['Parent (GFIT)'] },
       studentToken
     );
     assert.strictEqual(sosReq.status, 201);
@@ -151,27 +163,123 @@ async function run() {
     const forbidden = await request(port, 'POST', '/api/admin/rebalance', {}, studentToken);
     assert.strictEqual(forbidden.status, 403);
 
-    // 6. Coordinator login + Acknowledge + Update + Escalate
-    // Note: H2 (SEC02) password hash in seed is sha256('k|SEC02|...') - test invalid & valid auth paths
+    // 6. Coordinator login (GF-C1 / 1234)
+    const goodCoord = await request(port, 'POST', '/api/auth/coordinator/login', {
+      collegeCode: 'GFIT',
+      cid: 'GF-C1',
+      password: '1234',
+    });
+    assert.strictEqual(goodCoord.status, 200);
+    assert.strictEqual(goodCoord.data.bootstrap.college.code, 'GFIT');
+
     const badCoord = await request(port, 'POST', '/api/auth/coordinator/login', {
-      collegeCode: 'CAMPUS01',
-      cid: 'SEC02',
+      collegeCode: 'GFIT',
+      cid: 'GF-C1',
       password: 'wrong',
     });
     assert.strictEqual(badCoord.status, 401);
 
-    // 7. Admin login & operations: create a coordinator, log in as that coordinator, ack & resolve report!
-    // First verify invalid admin login is rejected
-    const badAdmin = await request(port, 'POST', '/api/auth/admin/login', {
-      collegeCode: 'CAMPUS01',
-      password: 'wrong',
+    // 7. Admin login & cross-college data isolation check
+    const gfitAdmin = await request(port, 'POST', '/api/auth/admin/login', {
+      collegeCode: 'GFIT',
+      password: '1234',
     });
-    assert.strictEqual(badAdmin.status, 401);
+    assert.strictEqual(gfitAdmin.status, 200);
+    assert.ok(gfitAdmin.data.bootstrap.reports.some((r) => r.id === repReq.data.report.id));
+
+    const hceAdmin = await request(port, 'POST', '/api/auth/admin/login', {
+      collegeCode: 'HCE',
+      password: '1234',
+    });
+    assert.strictEqual(hceAdmin.status, 200);
+    assert.strictEqual(hceAdmin.data.bootstrap.college.code, 'HCE');
+    assert.ok(!hceAdmin.data.bootstrap.reports.some((r) => r.id === repReq.data.report.id));
+    assert.ok(!hceAdmin.data.bootstrap.staff.some((s) => s.cid.startsWith('GF-')));
 
     // Cleanup SOS
     const resSos = await request(port, 'POST', `/api/sos/${sosReq.data.sos.id}/resolve`, {}, studentToken);
     assert.strictEqual(resSos.status, 200);
     assert.strictEqual(resSos.data.sos.status, 'Handled');
+
+    // 8. Carpool & Bikepool test
+    const rideCreate = await request(
+      port,
+      'POST',
+      '/api/rides',
+      {
+        mode: 'Bike',
+        fromLoc: 'Madhapur',
+        toLoc: 'GFIT Main Gate',
+        departureTime: '08:10 AM',
+        seatsTotal: 1,
+        vehicleInfo: 'Activa TS07',
+      },
+      studentToken
+    );
+    assert.strictEqual(rideCreate.status, 201);
+    assert.strictEqual(rideCreate.data.ride.mode, 'Bike');
+
+    // 9. Previous Year Question Papers test
+    const paperCreate = await request(
+      port,
+      'POST',
+      '/api/papers',
+      {
+        subjectCode: 'CS701',
+        subjectName: 'Cloud Computing',
+        department: 'CSE',
+        semester: '4-1 (Sem 7)',
+        examYear: '2024',
+        examType: 'Semester End',
+        questionsText: '1. Explain AWS EC2 vs Lambda.\n2. Discuss virtualization hypervisors.',
+      },
+      studentToken
+    );
+    assert.strictEqual(paperCreate.status, 201);
+    const dl = await request(port, 'POST', `/api/papers/${paperCreate.data.paper.id}/download`, {}, studentToken);
+    assert.strictEqual(dl.status, 200);
+    assert.strictEqual(dl.data.paper.downloads, 1);
+
+    // 10. AI Evidence Verification + Emergency Auto-Broadcast test
+    const fakeFire = await request(
+      port,
+      'POST',
+      '/api/reports',
+      {
+        mod: 'medical',
+        type: 'Fire or smoke',
+        text: 'Fire accident spotted near Block C lab',
+        loc: 'Block C',
+        photo: 'data:image/jpeg;base64,/9j/4AAQ',
+        mediaMeta: { fileName: 'midjourney_fire_render.png', mimeType: 'image/png', width: 1024, height: 1024, fileSize: 80000 },
+      },
+      studentToken
+    );
+    assert.strictEqual(fakeFire.status, 201);
+    assert.strictEqual(fakeFire.data.report.aiVerification.status, 'SUSPECTED_AI_FAKE');
+    assert.strictEqual(fakeFire.data.report.broadcastStatus, 'PENDING_ADMIN');
+    assert.strictEqual(fakeFire.data.emergencyBroadcast, null);
+
+    const realFire = await request(
+      port,
+      'POST',
+      '/api/reports',
+      {
+        mod: 'medical',
+        type: 'Fire or smoke',
+        text: 'Real fire accident and heavy smoke in Block C 2nd floor',
+        loc: 'Block C',
+        photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD',
+        mediaMeta: { fileName: 'IMG_20261205_1201.jpg', mimeType: 'image/jpeg', width: 720, height: 540, fileSize: 120000 },
+      },
+      studentToken
+    );
+    assert.strictEqual(realFire.status, 201);
+    assert.strictEqual(realFire.data.report.aiVerification.status, 'VERIFIED_REAL');
+    assert.strictEqual(realFire.data.report.clusterCount, 2);
+    assert.strictEqual(realFire.data.report.broadcastStatus, 'AUTO_AI_BROADCAST');
+    assert.ok(realFire.data.emergencyBroadcast);
+    assert.strictEqual(realFire.data.emergencyBroadcast.status, 'ACTIVE');
 
     console.log('All CampusGuard Backend API tests passed!');
   } finally {
