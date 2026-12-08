@@ -80,15 +80,42 @@ router.post('/:id/join', authenticate, requireRole('student'), (req, res) => {
   );
 
   const now = Date.now();
-  db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
+  db.prepare(
+    'INSERT INTO notifications (id, college_code, type, title, body, time, unread, target_role, target_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+  ).run(
     `N${now}`,
     collegeCode,
     'Green Commute',
     `Seat Booked (${row.mode} Pool)`,
     `${stu.name} joined ${row.driver_name}'s ${row.mode.toLowerCase()} pool (${row.from_loc} → ${row.to_loc}).`,
-    now
+    now,
+    'student',
+    row.student_sid
   );
 
+  const updated = db.prepare('SELECT * FROM ride_pools WHERE id = ?').get(row.id);
+  return res.json({ ride: mapRidePool(updated) });
+});
+
+router.post('/:id/flag-spam', authenticate, (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const row = db.prepare('SELECT * FROM ride_pools WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Ride not found' });
+  const nextCount = (row.spam_reports || 0) + 1;
+  db.prepare('UPDATE ride_pools SET spam_reports = ? WHERE id = ?').run(nextCount, row.id);
+  const now = Date.now();
+  db.prepare(
+    'INSERT INTO notifications (id, college_code, type, title, body, time, unread, target_role, target_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+  ).run(
+    `NF_RP_${now}`,
+    collegeCode,
+    'Spam Flag',
+    `Ride ${row.id} Flagged`,
+    `${row.mode} ride (${row.from_loc} → ${row.to_loc}) flagged ${nextCount} time(s).`,
+    now,
+    'admin',
+    'admin'
+  );
   const updated = db.prepare('SELECT * FROM ride_pools WHERE id = ?').get(row.id);
   return res.json({ ride: mapRidePool(updated) });
 });

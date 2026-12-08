@@ -57,7 +57,14 @@ const mapReport = (row, includePrivateReporter = true) => {
     mobile: isAnon && !includePrivateReporter ? '' : row.mobile,
     photo: row.photo || null,
     to: row.assigned_to || 'none',
+    assignedIds: (() => {
+      const arr = row.assigned_ids_json ? JSON.parse(row.assigned_ids_json) : [];
+      if (Array.isArray(arr) && arr.length) return arr;
+      return row.assigned_to && row.assigned_to !== 'none' ? [row.assigned_to] : [];
+    })(),
     man: Boolean(row.man),
+    isSpam: Boolean(row.is_spam),
+    spamReason: row.spam_reason || null,
     escalated: Boolean(row.escalated),
     p: row.p,
     tag: row.tag,
@@ -87,6 +94,7 @@ const mapRidePool = (row) => ({
   notes: row.notes || '',
   status: row.status,
   passengers: JSON.parse(row.passengers_json || '[]'),
+  spamReports: row.spam_reports || 0,
   createdAt: row.created_at,
 });
 
@@ -104,6 +112,7 @@ const mapQuestionPaper = (row) => ({
   summaryTopics: row.summary_topics || '',
   questions: JSON.parse(row.questions_json || '[]'),
   downloads: row.downloads || 0,
+  spamReports: row.spam_reports || 0,
   createdAt: row.created_at,
 });
 
@@ -146,8 +155,17 @@ function getBootstrapPayload(auth) {
   const staffRows = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode);
   const staff = staffRows.map(mapStaffPublic);
   const notifs = db
-    .prepare('SELECT * FROM notifications WHERE college_code = ? ORDER BY time DESC LIMIT 40')
+    .prepare('SELECT * FROM notifications WHERE college_code = ? ORDER BY time DESC LIMIT 60')
     .all(collegeCode)
+    .filter((n) => {
+      const tr = n.target_role || 'all';
+      if (tr === 'all') return true;
+      if (auth.role === 'student') return tr === 'student' && (!n.target_id || n.target_id === auth.sid);
+      if (auth.role === 'coordinator') return tr === 'coordinator' && (!n.target_id || n.target_id === auth.staffId);
+      if (auth.role === 'admin') return tr === 'admin' || tr === 'coordinator';
+      return true;
+    })
+    .slice(0, 40)
     .map((n) => ({
       id: n.id,
       type: n.type,
@@ -155,6 +173,8 @@ function getBootstrapPayload(auth) {
       body: n.body,
       time: n.time,
       unread: Boolean(n.unread),
+      targetRole: n.target_role || 'all',
+      targetId: n.target_id || null,
     }));
   const annRow = db
     .prepare('SELECT * FROM announcements WHERE college_code = ? ORDER BY id DESC LIMIT 1')
@@ -223,7 +243,10 @@ function getBootstrapPayload(auth) {
     const me = staffRows.find((s) => s.id === auth.staffId);
     user = me ? mapStaffPublic(me) : null;
     reports = allReportRows
-      .filter((r) => r.assigned_to === auth.staffId)
+      .filter((r) => {
+        const ids = r.assigned_ids_json ? JSON.parse(r.assigned_ids_json) : [];
+        return !r.is_spam && ((Array.isArray(ids) && ids.includes(auth.staffId)) || r.assigned_to === auth.staffId);
+      })
       .map((r) => mapReport(r, false));
     if (me && me.sos) {
       sos = db

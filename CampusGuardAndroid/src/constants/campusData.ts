@@ -2,6 +2,8 @@ import { AiVerificationResult, MediaMeta, PriorityLevel, Report, Wing } from '..
 
 export const COLLEGE_NAME = 'Greenfield Institute of Technology';
 export const DEFAULT_COLLEGE_CODE = 'GFIT';
+export const APP_VERSION_CODE = 4;
+export const APP_VERSION_NAME = '1.0.3';
 
 export const CAMPUSES: Record<string, string[]> = {
   'Main Campus': ['Block C', 'Library', 'Canteen', 'Main gate'],

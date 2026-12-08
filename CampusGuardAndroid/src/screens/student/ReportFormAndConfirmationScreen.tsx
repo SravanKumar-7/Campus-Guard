@@ -262,9 +262,17 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
   const { data, setLastCreatedReportId } = useApp();
   const r = data.reports.find((x) => x.id === reportId);
   if (!r) return null;
-  const s = data.staff.find((x) => x.id === r.to);
+  const assignedList = r.assignedIds?.length
+    ? r.assignedIds
+    : r.to && r.to !== 'none'
+      ? [r.to]
+      : [];
+  const team = assignedList
+    .map((id) => data.staff.find((x) => x.id === id))
+    .filter(Boolean) as typeof data.staff;
+  const s = team[0] || data.staff.find((x) => x.id === r.to);
   const sla = { High: 'within 1 hour', Medium: 'within 6 hours', Low: 'within 24 hours' }[r.p];
-  const openCount = s ? data.reports.filter((x) => x.to === s.id && x.status !== 'Resolved').length : 0;
+  const openCount = s ? data.reports.filter((x) => (x.assignedIds?.includes(s.id) || x.to === s.id) && x.status !== 'Resolved').length : 0;
 
   return (
     <View>
@@ -279,13 +287,15 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
       </View>
 
       <Card>
-        <Text style={styles.eb}>ASSIGNED COORDINATOR</Text>
+        <Text style={styles.eb}>
+          {team.length > 1 ? `ASSIGNED COORDINATORS (${team.length})` : 'ASSIGNED COORDINATOR'}
+        </Text>
         {s ? (
           <>
-            <Text style={styles.coordBig}>{s.n}</Text>
-            <Text style={styles.muted}>{s.r}</Text>
+            <Text style={styles.coordBig}>{team.map((m) => m.n).join(' & ')}</Text>
+            <Text style={styles.muted}>{team.map((m) => m.r).join(' · ')}</Text>
             <View style={styles.contactRow}>
-              <Text style={styles.muted}>Direct Contact</Text>
+              <Text style={styles.muted}>Direct Contact ({s.n})</Text>
               <Text style={{ fontFamily: FONTS.sansBold, color: COLORS.ink }}>{formatPhone(s.ph)}</Text>
             </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
@@ -303,7 +313,9 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
               />
             </View>
             <Text style={[styles.muted, { marginTop: 10, fontSize: 12.5 }]}>
-              Auto-assigned by AI based on wing expertise and current workload ({openCount} open case{openCount === 1 ? '' : 's'}).
+              {team.length > 1
+                ? `${team.length} coordinators alerted simultaneously for faster response.`
+                : `Auto-assigned by AI based on wing expertise and current workload (${openCount} open case${openCount === 1 ? '' : 's'}).`}
             </Text>
           </>
         ) : (
@@ -315,7 +327,10 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
         {[
           { done: true, label: `Report logged at ${COLLEGE_NAME}` },
           { done: true, label: `AI Priority set to ${r.p}` },
-          { done: true, label: s ? `${s.n} alerted via WhatsApp` : 'Administration alerted' },
+          {
+            done: true,
+            label: team.length > 1 ? `${team.map((m) => m.n).join(', ')} & Admin notified` : s ? `${s.n} & Admin notified` : 'Administration alerted',
+          },
           { done: false, label: `Target resolution: ${sla}` },
         ].map((step, i) => (
           <View key={i} style={styles.stpRow}>

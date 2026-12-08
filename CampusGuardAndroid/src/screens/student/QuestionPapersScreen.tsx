@@ -14,7 +14,7 @@ import { QuestionPaper } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { copyText } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
-import { AppButton, Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
+import { AppButton, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
 
 const DEPTS = ['All', 'CSE', 'ECE', 'EEE', 'MECH', 'CIVIL', 'General'];
 
@@ -27,9 +27,11 @@ export const QuestionPapersScreen: React.FC<{
     setStudentScreen,
     uploadQuestionPaper,
     downloadQuestionPaper,
+    flagPaperSpam,
   } = useApp();
 
   const [deptFilter, setDeptFilter] = useState('All');
+  const kbHeight = useKeyboardHeight();
   const [search, setSearch] = useState('');
   const [selectedPaper, setSelectedPaper] = useState<QuestionPaper | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
@@ -168,7 +170,12 @@ export const QuestionPapersScreen: React.FC<{
             <Card key={paper.id} style={styles.paperCard}>
               <View style={styles.paperTop}>
                 <Tag label={`${paper.department} · ${paper.semester}`} />
-                <Tag label={`${paper.examType} ${paper.examYear}`} tone="Resolved" />
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {(paper.spamReports || 0) > 0 ? (
+                    <Tag label={`🚩 ${paper.spamReports} Flag`} tone="High" />
+                  ) : null}
+                  <Tag label={`${paper.examType} ${paper.examYear}`} tone="Resolved" />
+                </View>
               </View>
               <Text style={styles.paperTitle}>{paper.title}</Text>
               <Text style={styles.paperTopics} numberOfLines={2}>
@@ -191,6 +198,12 @@ export const QuestionPapersScreen: React.FC<{
                   small
                   variant="ghost"
                   onPress={() => handleSharePaper(paper)}
+                />
+                <AppButton
+                  title="🚩 Spam"
+                  small
+                  variant="ghost"
+                  onPress={() => flagPaperSpam(paper.id)}
                 />
               </View>
             </Card>
@@ -260,7 +273,7 @@ export const QuestionPapersScreen: React.FC<{
         animationType="slide"
         onRequestClose={() => setShowUploadModal(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { paddingBottom: kbHeight }]}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Contribute Question Paper</Text>

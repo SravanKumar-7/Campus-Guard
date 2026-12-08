@@ -1,0 +1,85 @@
+# CampusGuard — Development & Release Log
+
+This document records every change made to the **CampusGuard** platform (`CampusGuardAndroid`, `CampusGuard-Backend`, and live **Supabase PostgreSQL + Edge Functions**) chronologically. Every future update must append a new entry here.
+
+---
+
+## v1.0.3 (Current) — Built-In Live Over-The-Air (OTA) App Updates
+**Date:** 2026-12-08  
+**APK Version:** `versionCode 4` · `versionName "1.0.3"`  
+**Live Supabase Edge Function:** `campusguard-api` (Version 4)
+
+### What Changed
+- **No More Manual APK Reinstalls for UI/Code Updates:** Added a native Android Over-The-Air (OTA) JavaScript bundle updater in `MainApplication.kt` and `CampusNativeModule.kt` (`getOtaInfo`, `confirmOtaHealthy`, `downloadAndApplyOta`, `restartApp`).
+  - Downloads gzipped Hermes bundle (`index.android.bundle`), verifies SHA-256 checksum and minimum size, installs to app private storage, and restarts directly into the new version.
+  - Includes a crash-loop rollback guard (`boot_attempts >= 2` automatically restores built-in APK bundle).
+- **Supabase OTA Endpoints:** Added `public.ota_releases` table, updated `GET /app/version` (supports `?binary=`), and added `GET /app/ota-bundle` on `campusguard-api`.
+- **Automatic Update Triggers:** `AppContext.tsx` checks `/app/version` on cold start, app foreground resume (`AppState`), pull-to-refresh (`refreshBootstrap`), and Settings `🔄 Check Update`.
+
+---
+
+## v1.0.2 — Multi-Coordinator Teams, Full Notifications & Spam Protection
+**Date:** 2026-12-08  
+**APK Version:** `versionCode 3` · `versionName "1.0.2"`  
+**Live Supabase Edge Function:** `campusguard-api` (Version 3)
+
+### 1. Multiple Coordinators per Wing & Multi-Coordinator Assignment
+- **Database & Backend (`GFIT` & `HCE`):** Added a 2nd coordinator in every wing (`green`, `drug`, `women`, `well`, `medical`) — 20 coordinators total (10 per college, password `1234` for all test accounts):
+  - **GFIT:** `GF-C1` / `GF-C1B` (Green), `GF-C2` / `GF-C2B` (Anti-Drug), `GF-C3` / `GF-C3B` (Subhadra Shakti / Women), `GF-C4` / `GF-C4B` (Wellbeing), `GF-C5` / `GF-C5B` (Medical).
+  - **HCE:** `HC-C1` / `HC-C1B` (Green), `HC-C2` / `HC-C2B` (Anti-Drug), `HC-C3` / `HC-C3B` (Subhadra Shakti / Women), `HC-C4` / `HC-C4B` (Wellbeing), `HC-C5` / `HC-C5B` (Medical).
+- **Schema:** Added `reports.assigned_ids` (`JSONB`) and GIN index `reports_assigned_ids_gin_idx`.
+- **Auto-Assignment & Team Routing:** High-priority or escalated reports automatically assign **2 wing coordinators** simultaneously; Admin can assign 1 or multiple coordinators via the new multi-select checkbox picker (`AdminPanels.tsx`) with `PATCH /reports/:id` (`assignedIds`).
+- **UI & Test Data:**
+  - Seeded multi-coordinator test reports (`R1001`–`R1004` for GFIT, `R2001`–`R2004` for HCE).
+  - Coordinator dashboard (`CoordinatorDashboardScreen.tsx`) shows `"Co-assigned team"` badges and filters by `assignedIds`.
+  - Login screen (`LandingAuthScreen.tsx`) includes quick-fill chips for all 10 wing coordinators (`C1`..`C5B`) per college.
+  - Student Confirmation & My Reports screens show all assigned coordinators.
+
+### 2. Notifications for Everything (Student, Coordinator & Admin)
+- **Targeted Notification Routing:** Added `target_role` and `target_id` columns on `notifications` with `notifications_target_idx`.
+- **Event Triggers:** Notifications now fire on:
+  - New report submitted → Student (`student`), every assigned Coordinator (`coordinator`), and Admin (`admin`).
+  - Coordinator acknowledgement (`POST /reports/:id/ack`) → Student + Admin.
+  - Progress update / resolution (`POST /reports/:id/update`) → Student + Admin.
+  - Escalation (`POST /reports/:id/escalate`) → Assigned coordinators + Admin.
+  - Anonymous chat messages (`POST /reports/:id/chat`) → Two-way alerts between Student and Assigned Coordinators/Admin.
+  - Admin reassignment / status updates (`PATCH /reports/:id`).
+  - Spam flag / restore actions, Carpool seat join/leave, New PYQ paper upload, SOS triggers, and Emergency broadcasts.
+- **Dashboard Bell & Local Alerts:**
+  - Added 🔔 Notification Bell + unread badge + `NotificationsModal` to both `CoordinatorDashboardScreen.tsx` and `AdminDashboardScreen.tsx`.
+  - Added unread notification diff tracking in `AppContext.tsx` so pulling down to refresh pops an instant Android notification banner when new alerts arrive.
+
+### 3. Spam Reporting & Abuse Protection
+- **Automatic Spam Checks (`POST /reports`):**
+  - Blocks repeated-character / gibberish descriptions (`/(.)\1{5,}/` or `< 6` alphanumeric chars).
+  - Rate-limits students to max 3 reports in 5 minutes (`HTTP 429`).
+  - Blocks duplicate report descriptions submitted within 10 minutes.
+  - Tracks `students.spam_strikes`; students with `>= 3` strikes have non-critical reports auto-flagged as `is_spam = true`.
+- **Reviewer Moderation (`POST /reports/:id/mark-spam`):** Coordinators and Admins can mark reports as spam (`🚫 Mark Spam`) or restore them (`✓ Not Spam`). Admin Reports includes a `🚫 Spam` filter tab.
+- **Community Flagging:** Added `🚩 Spam` reporting on Carpool Rides (`POST /rides/:id/flag-spam`) and PYQ Question Papers (`POST /papers/:id/flag-spam`), tracking `spam_reports` counts and notifying Admin.
+
+---
+
+## v1.0.1 — Supabase PostgreSQL Live Sync, UX Fixes & In-App Update System
+**Date:** 2026-12-08  
+**APK Version:** `versionCode 2` · `versionName "1.0.1"`
+
+### 1. Supabase PostgreSQL & Edge Function Backend
+- Migrated live cloud persistence to **Supabase PostgreSQL** (`gxlhfghtlguqaqmscnxg`) with 16 tables + RLS + `service_role` grants (`colleges`, `students`, `otp_codes`, `staff`, `wings`, `routing_rules`, `reports`, `sos_alerts`, `trusted_contacts`, `notifications`, `announcements`, `dispatch_notes`, `counselling_bookings`, `ride_pools`, `question_papers`, `emergency_broadcasts`, `app_releases`).
+- Deployed Deno/TypeScript Supabase Edge Function `campusguard-api` serving all API routes over HTTPS (`verify_jwt: false`, using app JWT tokens).
+- Pointed `CampusGuardAndroid/src/services/api.ts` directly to the live Supabase Edge Function URL so 3+ devices sync from a shared cloud database.
+
+### 2. Mobile UX Fixes
+- **Pull-to-Refresh (`RefreshControl`):** Added pull-down sync across Student Home/Screens (`App.tsx`), Coordinator Dashboard (`CoordinatorDashboardScreen.tsx`), and Admin Dashboard (`AdminDashboardScreen.tsx`) so live updates appear without logging out.
+- **Scroll Position Restoration (`App.tsx`):** Saved `scrollY` per Student screen (`scrollPositionsRef`) and restored the exact scroll offset when navigating back (e.g., from Category Form back to Home).
+- **Keyboard-Aware Scrolling (`UI.tsx` & Screens):** Added `useKeyboardHeight()` hook (Android `keyboardDidShow`/`keyboardDidHide`) and bottom keyboard padding + `keyboardShouldPersistTaps="handled"` across Auth, Student, Coordinator, Admin views, and Modals so inputs stay visible when the keyboard opens and layout returns cleanly when dismissed.
+
+### 3. In-App Update Notifications (`app_releases`)
+- Created `public.app_releases` table and `GET /app/version` endpoint.
+- Added startup version check in `App.tsx` showing an **"Update Available"** modal with a direct download link to GitHub Releases whenever a newer `versionCode` is published.
+
+---
+
+## v1.0.0 — Initial CampusGuard MVP (Android + Express/SQLite Backend)
+- Built React Native Android app (`CampusGuardAndroid`) and Express + SQLite backend (`CampusGuard-Backend`) with isolated 2-college multi-tenancy (`GFIT` and `HCE`).
+- Core modules: Student OTP Auth, Coordinator & Admin logins, 5 Safety/Campus Wings (Green Campus, Anti-Drug, Subhadra Shakti Women's Wing, Wellbeing, Medical), AI Triage & Authenticity Verification, Emergency Broadcasts, SOS Live GPS Alerts, Safe Walk, Safe Call, Car & Bike Pooling, Previous Year Question Papers (PYQ), Counselling Booking, Anonymous Two-Way Chat, and Admin Analytics/AI Assistant.

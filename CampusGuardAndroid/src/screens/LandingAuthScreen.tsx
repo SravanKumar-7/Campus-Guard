@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -10,10 +11,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from '../constants/theme';
+import { APP_VERSION_CODE, APP_VERSION_NAME } from '../constants/campusData';
 import { CollegeInfo } from '../types';
 import { useApp } from '../context/AppContext';
-import { getApiBaseUrl, setApiBaseUrl } from '../services/api';
-import { AppButton, Card, GradientBox, SectionLabel, Tag } from '../components/UI';
+import { apiRequest, getApiBaseUrl, setApiBaseUrl } from '../services/api';
+import { AppButton, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../components/UI';
 
 const TEMP_CREDS: Record<
   string,
@@ -53,8 +55,11 @@ export const LandingAuthScreen: React.FC = () => {
     loginCoordinator,
     loginAdmin,
     showToast,
+    otaVersion,
+    checkAppUpdate,
   } = useApp();
   const insets = useSafeAreaInsets();
+  const kbHeight = useKeyboardHeight();
 
   const [step, setStep] = useState<'land' | 'form'>('land');
   const [tab, setTab] = useState<'student' | 'coord' | 'college'>('student');
@@ -188,18 +193,32 @@ export const LandingAuthScreen: React.FC = () => {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-            <AppButton title="Cancel" small variant="ghost" onPress={() => setServerModal(false)} />
+          <Text style={{ fontFamily: FONTS.sans, fontSize: 12, color: COLORS.muted, marginBottom: 10 }}>
+            Installed App Version: v{APP_VERSION_NAME} (Build {APP_VERSION_CODE}{otaVersion > 0 ? ` · Live OTA #${otaVersion}` : ''})
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <AppButton
-              title="Save URL"
+              title="🔄 Check Update"
               small
-              onPress={async () => {
-                await setApiBaseUrl(apiUrlInput);
-                await refreshColleges();
+              variant="ghost"
+              onPress={() => {
                 setServerModal(false);
-                showToast('Backend URL updated');
+                checkAppUpdate(true);
               }}
             />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <AppButton title="Cancel" small variant="ghost" onPress={() => setServerModal(false)} />
+              <AppButton
+                title="Save URL"
+                small
+                onPress={async () => {
+                  await setApiBaseUrl(apiUrlInput);
+                  await refreshColleges();
+                  setServerModal(false);
+                  showToast('Backend URL updated');
+                }}
+              />
+            </View>
           </View>
         </Card>
       </View>
@@ -215,7 +234,7 @@ export const LandingAuthScreen: React.FC = () => {
         contentContainerStyle={{
           padding: 16,
           paddingTop: Math.max(16, insets.top + 10),
-          paddingBottom: Math.max(32, insets.bottom + 18),
+          paddingBottom: Math.max(40, insets.bottom + 24) + kbHeight,
         }}
         keyboardShouldPersistTaps="handled"
       >
@@ -318,6 +337,49 @@ export const LandingAuthScreen: React.FC = () => {
                   showToast('Test coordinator details filled.');
                 }}
               />
+            </View>
+            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 11, color: COLORS.muted, marginTop: 10, marginBottom: 6 }}>
+              Quick Fill Any Wing Coordinator (Pass: 1234):
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {[
+                { label: '🌿 Green 1', suffix: 'C1' },
+                { label: '🌿 Green 2', suffix: 'C1B' },
+                { label: '🛡️ Drug 1', suffix: 'C2' },
+                { label: '🛡️ Drug 2', suffix: 'C2B' },
+                { label: '🌸 Women 1', suffix: 'C3' },
+                { label: '🌸 Women 2', suffix: 'C3B' },
+                { label: '💛 Well 1', suffix: 'C4' },
+                { label: '💛 Well 2', suffix: 'C4B' },
+                { label: '🚑 Med 1', suffix: 'C5' },
+                { label: '🚑 Med 2', suffix: 'C5B' },
+              ].map((chip) => {
+                const pfx = selectedCollege.code === 'HCE' ? 'HC' : 'GF';
+                const cidVal = `${pfx}-${chip.suffix}`;
+                return (
+                  <TouchableOpacity
+                    key={cidVal}
+                    onPress={() => {
+                      setKcode(selectedCollege.code);
+                      setKid(cidVal);
+                      setKpw('1234');
+                      showToast(`Filled ${cidVal}`);
+                    }}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: kid === cidVal ? COLORS.primary : '#dcdcd5',
+                      backgroundColor: kid === cidVal ? '#eef2ff' : '#ffffff',
+                      borderRadius: 8,
+                      paddingHorizontal: 8,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 11, color: COLORS.ink }}>
+                      {chip.label} ({cidVal})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </Card>
         ) : tab === 'college' ? (
@@ -488,10 +550,11 @@ export const LandingAuthScreen: React.FC = () => {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: COLORS.bg }}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         padding: 14,
         paddingTop: Math.max(14, insets.top + 8),
-        paddingBottom: Math.max(30, insets.bottom + 18),
+        paddingBottom: Math.max(36, insets.bottom + 20) + kbHeight,
       }}
     >
       <View style={styles.ltop}>

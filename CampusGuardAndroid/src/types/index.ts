@@ -103,7 +103,10 @@ export interface Report {
   mobile: string;
   photo: string | null;
   to: string;
+  assignedIds?: string[];
   man?: boolean;
+  isSpam?: boolean;
+  spamReason?: string | null;
   escalated: boolean;
   p: PriorityLevel;
   tag: string;
@@ -138,6 +141,7 @@ export interface RidePool {
   notes: string;
   status: 'Open' | 'Full' | 'Completed';
   passengers: RidePassenger[];
+  spamReports?: number;
   createdAt: number;
 }
 
@@ -155,6 +159,7 @@ export interface QuestionPaper {
   summaryTopics: string;
   questions: string[];
   downloads: number;
+  spamReports?: number;
   createdAt: number;
 }
 
@@ -204,6 +209,8 @@ export interface NotificationItem {
   body: string;
   time: number;
   unread: boolean;
+  targetRole?: 'student' | 'coordinator' | 'admin' | 'all' | string;
+  targetId?: string | null;
 }
 
 export interface DispatchNote {

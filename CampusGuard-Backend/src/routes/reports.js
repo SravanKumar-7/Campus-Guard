@@ -6,19 +6,46 @@ const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
+const pushNotif = (collegeCode, type, title, body, targetRole = 'all', targetId = null) => {
+  const now = Date.now();
+  const id = `N${now}_${Math.floor(Math.random() * 1000)}`;
+  db.prepare(
+    'INSERT INTO notifications (id, college_code, type, title, body, time, unread, target_role, target_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+  ).run(id, collegeCode, type, title, body, now, targetRole, targetId);
+};
+
 router.post('/', authenticate, requireRole('student'), (req, res) => {
   const { mod, type, text, loc, anon, photo, mediaMeta } = req.body;
-  if (!mod || !type || !text || String(text).trim().length < 8) {
+  const cleanText = String(text || '').trim();
+  if (!mod || !type || cleanText.length < 8) {
     return res.status(400).json({ error: 'Category, issue type, and description (min 8 chars) are required' });
   }
   const stu = db.prepare('SELECT * FROM students WHERE sid = ?').get(req.auth.sid);
   if (!stu) return res.status(404).json({ error: 'Student not found' });
 
   const collegeCode = req.auth.collegeCode || stu.college_code || 'GFIT';
+  const now = Date.now();
+  const alphaLen = cleanText.replace(/[^a-zA-Z0-9]/g, '').length;
+  if (/(.)\1{5,}/.test(cleanText) || alphaLen < 6) {
+    return res.status(400).json({ error: 'Looks like repeated/gibberish characters. Please describe the real issue.' });
+  }
+  const recentFive = db
+    .prepare('SELECT id, text, time FROM reports WHERE sid = ? AND time >= ?')
+    .all(stu.sid, now - 5 * 60 * 1000);
+  if (recentFive.length >= 3) {
+    return res.status(429).json({ error: 'Too many reports submitted in 5 minutes. Please wait before submitting another.' });
+  }
+  const dupRecent = db
+    .prepare('SELECT id, text FROM reports WHERE sid = ? AND time >= ?')
+    .all(stu.sid, now - 10 * 60 * 1000)
+    .some((x) => String(x.text || '').trim().toLowerCase() === cleanText.toLowerCase());
+  if (dupRecent) {
+    return res.status(400).json({ error: 'Duplicate report already submitted recently.' });
+  }
+
   const count = db.prepare('SELECT COUNT(*) as c FROM reports').get().c;
   const id = `R${1001 + count}`;
-  const tr = triage(mod, type, text);
-  const now = Date.now();
+  const tr = triage(mod, type, cleanText);
   const location = loc || 'Hostel A';
 
   // Detect recent corroborating reports at the same block/location in this college (within 2 hours)
@@ -55,15 +82,16 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     broadcastStatus = 'PENDING_ADMIN';
   }
 
+  const isAutoSpam = (stu.spam_strikes || 0) >= 3 && !aiVerify.isCriticalEmergency;
   db.prepare(
-    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, assigned_to, man, escalated, p, tag, lang, media_meta_json, cluster_count, ai_verify_json, broadcast_status, log_json, chat_json)
-     VALUES (?, ?, ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]')`
+    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, assigned_to, assigned_ids_json, man, is_spam, spam_reason, escalated, p, tag, lang, media_meta_json, cluster_count, ai_verify_json, broadcast_status, log_json, chat_json)
+     VALUES (?, ?, ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?, NULL, '[]', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]')`
   ).run(
     id,
     collegeCode,
     mod,
     type,
-    String(text).trim(),
+    cleanText,
     location,
     now,
     anon ? 1 : 0,
@@ -71,6 +99,8 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     stu.sid,
     stu.mobile,
     photo || null,
+    isAutoSpam ? 1 : 0,
+    isAutoSpam ? 'Student flagged with >= 3 spam strikes' : null,
     escalated,
     finalPriority,
     tr.tag,
@@ -136,24 +166,35 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
       );
     }
 
-    db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
-      `N${now + 1}`,
+    pushNotif(
       collegeCode,
       'Emergency Broadcast',
       `🚨 Campus Alert: ${type} at ${location}`,
       `AI Evidence Verified (${aiVerify.confidence}% real, not AI-generated). ${clusterCount} report(s). Please follow safety instructions.`,
-      now
-    );
-  } else {
-    db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
-      `N${now}`,
-      collegeCode,
-      'Report Update',
-      `Report ${id} Received`,
-      `${type} at ${campusOf(location)} — ${location} assigned to ${staffRow ? staffRow.n : 'Administration'}.`,
-      now
+      'all',
+      null
     );
   }
+  const assignedIds = row.assigned_ids_json ? JSON.parse(row.assigned_ids_json) : row.assigned_to ? [row.assigned_to] : [];
+  pushNotif(
+    collegeCode,
+    'Report Update',
+    `Report ${id} Received`,
+    `${type} at ${campusOf(location)} — ${location} assigned to ${staffRow ? staffRow.n : 'Administration'}.`,
+    'student',
+    stu.sid
+  );
+  for (const cid of assignedIds) {
+    pushNotif(collegeCode, 'New Assigned Report', `New ${finalPriority} Case: ${id}`, `${type} at ${location}: ${cleanText.slice(0, 70)}`, 'coordinator', cid);
+  }
+  pushNotif(
+    collegeCode,
+    'New Campus Report',
+    `${finalPriority} Report ${id}`,
+    `${type} at ${location} assigned to ${assignedIds.join(', ') || 'wing queue'}.`,
+    'admin',
+    'admin'
+  );
 
   return res.status(201).json({
     report: mapReport(row, true),
@@ -178,14 +219,8 @@ router.post('/:id/ack', authenticate, requireRole('coordinator', 'admin'), (req,
     st: 'In review',
   });
   db.prepare("UPDATE reports SET status = 'In review', log_json = ? WHERE id = ?").run(JSON.stringify(log), row.id);
-  db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
-    `N${now}`,
-    collegeCode,
-    'Report Update',
-    `Report ${row.id} Acknowledged`,
-    `Coordinator acknowledged your ${row.type} report and moved it to In review.`,
-    now
-  );
+  pushNotif(collegeCode, 'Report Update', `Report ${row.id} Acknowledged`, `Coordinator acknowledged your ${row.type} report and moved it to In review.`, 'student', row.sid);
+  pushNotif(collegeCode, 'Coordinator Ack', `Case ${row.id} Acknowledged`, `${actor} started reviewing ${row.type} at ${row.loc}.`, 'admin', 'admin');
 
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
   return res.json({ report: mapReport(updated, false) });
@@ -206,14 +241,8 @@ router.post('/:id/update', authenticate, requireRole('coordinator', 'admin'), (r
   log.push({ by: req.auth.staffId || 'admin', t: text, time: now, st: nextStatus });
 
   db.prepare('UPDATE reports SET status = ?, log_json = ? WHERE id = ?').run(nextStatus, JSON.stringify(log), row.id);
-  db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread) VALUES (?, ?, ?, ?, ?, ?, 1)').run(
-    `N${now}`,
-    collegeCode,
-    'Report Update',
-    `Report ${row.id} ${nextStatus}`,
-    text,
-    now
-  );
+  pushNotif(collegeCode, 'Report Update', `Report ${row.id} ${nextStatus}`, text, 'student', row.sid);
+  pushNotif(collegeCode, 'Progress Update', `${row.id} → ${nextStatus}`, text.slice(0, 90), 'admin', 'admin');
 
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
   return res.json({ report: mapReport(updated, false) });
@@ -257,6 +286,16 @@ router.post('/:id/chat', authenticate, (req, res) => {
   const senderLabel = req.auth.role === 'student' ? 'You' : 'Coordinator';
   chat.push({ f: senderLabel, t: text, time: Date.now() });
   db.prepare('UPDATE reports SET chat_json = ? WHERE id = ?').run(JSON.stringify(chat), row.id);
+  const col = row.college_code || req.auth.collegeCode || 'GFIT';
+  if (req.auth.role === 'student') {
+    const ids = row.assigned_ids_json ? JSON.parse(row.assigned_ids_json) : row.assigned_to ? [row.assigned_to] : [];
+    for (const cid of ids) {
+      pushNotif(col, 'Chat Message', `New Message on ${row.id}`, `Student: ${text.slice(0, 80)}`, 'coordinator', cid);
+    }
+    pushNotif(col, 'Chat Message', `Student Reply on ${row.id}`, text.slice(0, 80), 'admin', 'admin');
+  } else {
+    pushNotif(col, 'Chat Message', `Message from Coordinator (${row.id})`, text.slice(0, 80), 'student', row.sid);
+  }
 
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
   return res.json({ report: mapReport(updated, req.auth.role === 'student') });
@@ -278,23 +317,65 @@ router.patch('/:id', authenticate, requireRole('admin'), (req, res) => {
   const row = db.prepare('SELECT * FROM reports WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
   if (!row) return res.status(404).json({ error: 'Report not found' });
 
-  const { status, assignedTo } = req.body;
+  const { status, assignedTo, assignedIds } = req.body;
   if (status && ['Received', 'In review', 'Resolved'].includes(status)) {
     db.prepare('UPDATE reports SET status = ? WHERE id = ?').run(status, row.id);
+    pushNotif(collegeCode, 'Report Status', `Report ${row.id} → ${status}`, `Administration updated status to ${status}.`, 'student', row.sid);
   }
-  if (assignedTo !== undefined) {
-    const val = assignedTo || 'none';
-    db.prepare('UPDATE reports SET assigned_to = ?, man = 1 WHERE id = ?').run(val, row.id);
-    if (assignedTo) {
+  const nextIds = Array.isArray(assignedIds)
+    ? Array.from(new Set(assignedIds.filter((x) => x && x !== 'none')))
+    : assignedTo !== undefined
+      ? assignedTo && assignedTo !== 'none'
+        ? [assignedTo]
+        : []
+      : null;
+  if (nextIds !== null) {
+    const primary = nextIds[0] || 'none';
+    db.prepare('UPDATE reports SET assigned_to = ?, assigned_ids_json = ?, man = 1 WHERE id = ?').run(
+      primary,
+      JSON.stringify(nextIds),
+      row.id
+    );
+    for (const cid of nextIds) {
       db.prepare('INSERT INTO dispatch_notes (college_code, id, to_staff, time, txt) VALUES (?, ?, ?, ?, ?)').run(
         collegeCode,
         row.id,
-        assignedTo,
+        cid,
         Date.now(),
         `${row.type} at ${row.loc} (${campusOf(row.loc)}): ${row.text.slice(0, 80)} · Priority: ${row.p}`
       );
+      pushNotif(collegeCode, 'Case Assigned', `Assigned Case ${row.id}`, `${row.type} at ${row.loc} assigned to you.`, 'coordinator', cid);
     }
   }
+  const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
+  return res.json({ report: mapReport(updated, false) });
+});
+
+router.post('/:id/mark-spam', authenticate, requireRole('coordinator', 'admin'), (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const row = db.prepare('SELECT * FROM reports WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Report not found' });
+
+  const isSpam = req.body.isSpam !== undefined ? Boolean(req.body.isSpam) : !Boolean(row.is_spam);
+  const reason = isSpam ? String(req.body.reason || 'Marked as spam by reviewer').trim() : null;
+  const log = JSON.parse(row.log_json || '[]');
+  log.push({
+    by: req.auth.staffId || 'admin',
+    t: isSpam ? `Marked as spam: ${reason}` : 'Restored from spam filter.',
+    time: Date.now(),
+    st: row.status,
+  });
+  db.prepare('UPDATE reports SET is_spam = ?, spam_reason = ?, log_json = ? WHERE id = ?').run(
+    isSpam ? 1 : 0,
+    reason,
+    JSON.stringify(log),
+    row.id
+  );
+  if (isSpam && row.sid && row.sid !== 'Hidden') {
+    db.prepare('UPDATE students SET spam_strikes = spam_strikes + 1 WHERE sid = ?').run(row.sid);
+    pushNotif(collegeCode, 'Spam Warning', `Report ${row.id} Flagged as Spam`, reason || 'Please submit genuine campus issues only.', 'student', row.sid);
+  }
+  pushNotif(collegeCode, 'Spam Filter', `Report ${row.id} ${isSpam ? 'Marked Spam' : 'Restored'}`, reason || 'Updated spam flag.', 'admin', 'admin');
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
   return res.json({ report: mapReport(updated, false) });
 });

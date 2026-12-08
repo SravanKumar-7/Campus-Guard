@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AdminChatMsg,
@@ -18,6 +19,7 @@ import {
   UserRole,
 } from '../types';
 import {
+  APP_VERSION_CODE,
   CAMPUSES,
   COLLEGE_NAME,
   DEFAULT_WINGS,
@@ -34,10 +36,14 @@ import {
   createInitialOfflineBootstrap,
   sha256,
 } from '../services/offlineSeed';
-import { apiRequest, initApiConfig, setAuthToken } from '../services/api';
+import { SUPABASE_PUBLISHABLE_KEY, apiRequest, initApiConfig, setAuthToken } from '../services/api';
 import {
+  confirmOtaHealthy,
+  downloadAndApplyOta,
   getCurrentCoords,
+  getOtaInfo,
   openSosSms,
+  restartAppNative,
   showLocalNotification,
   startIncomingRingtone,
   stopIncomingRingtone,
@@ -54,6 +60,7 @@ interface AppContextValue {
   selectedCollege: CollegeInfo;
   selectCollege: (c: CollegeInfo) => void;
   refreshColleges: () => Promise<void>;
+  refreshBootstrap: () => Promise<boolean>;
   data: BootstrapPayload;
   role: UserRole | null;
   staffId: string | null;
@@ -108,7 +115,6 @@ interface AppContextValue {
   loginCoordinator: (collegeCode: string, cid: string, password: string) => Promise<boolean>;
   loginAdmin: (collegeCode: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
-  refreshBootstrap: () => Promise<void>;
   updateStudentProfile: (updates: Partial<StudentUser>) => Promise<boolean>;
   submitReport: (payload: {
     mod: string;
@@ -163,7 +169,10 @@ interface AppContextValue {
   escalateReport: (id: string) => Promise<void>;
   sendReportChat: (id: string, text: string) => Promise<void>;
   rateReport: (id: string, stars: number) => Promise<void>;
-  adminPatchReport: (id: string, patch: { status?: string; assignedTo?: string }) => Promise<void>;
+  adminPatchReport: (id: string, patch: { status?: string; assignedTo?: string; assignedIds?: string[] }) => Promise<void>;
+  markReportSpam: (id: string, isSpam: boolean, reason?: string) => Promise<void>;
+  flagRideSpam: (id: string) => Promise<void>;
+  flagPaperSpam: (id: string) => Promise<void>;
   rebalanceCases: () => Promise<void>;
   addCoordinator: (name: string, roleTitle: string, ph: string, mod: string) => Promise<void>;
   removeCoordinator: (id: string) => Promise<void>;
@@ -173,6 +182,22 @@ interface AppContextValue {
   exportCsv: () => Promise<string>;
   askAdminAi: (query: string) => Promise<void>;
   adminChatMsgs: AdminChatMsg[];
+  otaVersion: number;
+  availableUpdate: {
+    kind: 'ota' | 'apk';
+    versionCode: number;
+    versionName: string;
+    otaVersionCode?: number;
+    bundleUrl?: string;
+    sha256?: string;
+    apkUrl?: string;
+    notes: string;
+    forceUpdate: boolean;
+  } | null;
+  applyingUpdate: boolean;
+  dismissAppUpdate: () => void;
+  checkAppUpdate: (manual?: boolean) => Promise<void>;
+  applyAvailableUpdate: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -220,6 +245,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
   const [dismissedBroadcastIds, setDismissedBroadcastIds] = useState<string[]>([]);
+  const [otaVersion, setOtaVersion] = useState(0);
+  const [availableUpdate, setAvailableUpdate] = useState<AppContextValue['availableUpdate']>(null);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
   const [adminChatMsgs, setAdminChatMsgs] = useState<AdminChatMsg[]>([
     {
       f: 'ai',
@@ -232,12 +260,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const callTalkTimer = useRef<any>(null);
   const liveLocTimer = useRef<any>(null);
   const offlineOtpRef = useRef<string | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifBaselineReadyRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string, ms = 2800) => {
     setToastMsg(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), ms);
   }, []);
+
+  const syncNotificationTray = useCallback((boot: BootstrapPayload, popNewAlerts: boolean) => {
+    const list = boot.notifications || [];
+    if (!notifBaselineReadyRef.current || !popNewAlerts) {
+      seenNotifIdsRef.current = new Set(list.map((n) => n.id));
+      notifBaselineReadyRef.current = true;
+      return;
+    }
+    const fresh = list.filter((n) => n.unread && !seenNotifIdsRef.current.has(n.id));
+    for (const n of list) seenNotifIdsRef.current.add(n.id);
+    if (fresh.length > 0) {
+      const top = fresh[0];
+      showLocalNotification(top.title, top.body, top.type?.toLowerCase().includes('emergency') || top.type?.toLowerCase().includes('sos'));
+      if (fresh.length > 1) {
+        showToast(`${fresh.length} new notifications arrived`);
+      }
+    }
+  }, [showToast]);
 
   const persistState = useCallback(
     async (nextData: BootstrapPayload, nextRole: UserRole | null, nextStaffId: string | null) => {
@@ -257,14 +305,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loadOfflineCollegeData = useCallback(async (collegeCode: string): Promise<BootstrapPayload> => {
     const code = collegeCode.toUpperCase();
+    const fresh = createInitialOfflineBootstrap(code);
     try {
       const raw = await AsyncStorage.getItem(collegeCacheKey(code));
       if (raw) {
         const parsed = JSON.parse(raw) as BootstrapPayload;
-        if (parsed?.college?.code?.toUpperCase() === code) return parsed;
+        if (parsed?.college?.code?.toUpperCase() === code) {
+          const existingIds = new Set((parsed.staff || []).map((s) => s.id));
+          const mergedStaff = [...(parsed.staff || []), ...fresh.staff.filter((s) => !existingIds.has(s.id))];
+          const normalizedReports = (parsed.reports || []).map((r) => ({
+            ...r,
+            assignedIds: r.assignedIds && r.assignedIds.length ? r.assignedIds : r.to && r.to !== 'none' ? [r.to] : [],
+          }));
+          return { ...parsed, staff: mergedStaff, reports: normalizedReports };
+        }
       }
     } catch {}
-    return createInitialOfflineBootstrap(code);
+    return fresh;
   }, []);
 
   const refreshColleges = useCallback(async () => {
@@ -295,6 +352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const boot = await apiRequest<BootstrapPayload>('/auth/me');
             setOnline(true);
             setData(boot);
+            syncNotificationTray(boot, false);
             if (boot.colleges?.length) setColleges(boot.colleges);
             setRole(boot.role);
             setStaffId(boot.staffId || null);
@@ -320,16 +378,117 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [persistState, role, staffId]
   );
 
-  const refreshBootstrap = useCallback(async () => {
+  const checkAppUpdate = useCallback(
+    async (manual = false) => {
+      try {
+        const info = await getOtaInfo();
+        setOtaVersion(info.otaVersionCode || 0);
+        const binaryVer = info.binaryVersionCode || APP_VERSION_CODE;
+        const res = await apiRequest<{
+          versionCode: number;
+          versionName: string;
+          apkUrl: string;
+          notes: string;
+          forceUpdate: boolean;
+          otaVersionCode?: number;
+          otaMinBinary?: number;
+          otaVersionName?: string;
+          otaSha256?: string;
+          otaNotes?: string;
+          otaForceUpdate?: boolean;
+          otaBundleUrl?: string | null;
+        }>(`/app/version?binary=${binaryVer}`, { timeoutMs: 7000 });
+
+        if (
+          res?.otaVersionCode &&
+          res.otaVersionCode > (info.otaVersionCode || 0) &&
+          res.otaBundleUrl &&
+          binaryVer >= (res.otaMinBinary || 0)
+        ) {
+          setAvailableUpdate({
+            kind: 'ota',
+            versionCode: res.otaVersionCode,
+            versionName: res.otaVersionName || res.versionName || 'Live Update',
+            otaVersionCode: res.otaVersionCode,
+            bundleUrl: res.otaBundleUrl,
+            sha256: res.otaSha256 || '',
+            notes: res.otaNotes || res.notes || 'New improvements and fixes ready to apply.',
+            forceUpdate: Boolean(res.otaForceUpdate),
+          });
+          return;
+        }
+        if (res?.versionCode && res.versionCode > binaryVer && res.apkUrl) {
+          setAvailableUpdate({
+            kind: 'apk',
+            versionCode: res.versionCode,
+            versionName: res.versionName,
+            apkUrl: res.apkUrl,
+            notes: res.notes || '',
+            forceUpdate: Boolean(res.forceUpdate),
+          });
+          return;
+        }
+        if (manual) {
+          showToast(
+            info.otaVersionCode > 0
+              ? `App is up to date (OTA #${info.otaVersionCode})`
+              : `App is up to date (Build ${binaryVer})`
+          );
+        }
+      } catch {
+        if (manual) showToast('Could not reach update server right now');
+      }
+    },
+    [showToast]
+  );
+
+  const applyAvailableUpdate = useCallback(async () => {
+    if (!availableUpdate || applyingUpdate) return;
+    if (availableUpdate.kind === 'apk') {
+      if (availableUpdate.apkUrl) await Linking.openURL(availableUpdate.apkUrl);
+      return;
+    }
+    if (!availableUpdate.bundleUrl || !availableUpdate.otaVersionCode) return;
+    setApplyingUpdate(true);
+    try {
+      await downloadAndApplyOta(
+        availableUpdate.bundleUrl,
+        availableUpdate.otaVersionCode,
+        availableUpdate.sha256 || '',
+        SUPABASE_PUBLISHABLE_KEY
+      );
+      showToast('Live update installed! Restarting app...', 1800);
+      setTimeout(() => restartAppNative(), 450);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not apply live update');
+      setApplyingUpdate(false);
+    }
+  }, [applyingUpdate, availableUpdate, showToast]);
+
+  useEffect(() => {
+    if (!ready) return;
+    confirmOtaHealthy();
+    checkAppUpdate(false);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkAppUpdate(false);
+    });
+    return () => sub.remove();
+  }, [checkAppUpdate, ready]);
+
+  const refreshBootstrap = useCallback(async (): Promise<boolean> => {
     try {
       const boot = await apiRequest<BootstrapPayload>('/bootstrap');
       setOnline(true);
       setData(boot);
+      syncNotificationTray(boot, true);
       await persistState(boot, role, staffId);
+      checkAppUpdate(false);
+      return true;
     } catch {
       setOnline(false);
+      return false;
     }
-  }, [persistState, role, staffId]);
+  }, [checkAppUpdate, persistState, role, staffId, syncNotificationTray]);
 
   // Live SOS location ticker
   useEffect(() => {
@@ -590,6 +749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await setAuthToken(res.token);
         setOnline(true);
         setData(res.bootstrap);
+        syncNotificationTray(res.bootstrap, false);
         setRole('student');
         setStaffId(null);
         setStudentScreen('home');
@@ -648,6 +808,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await setAuthToken(res.token);
         setOnline(true);
         setData(res.bootstrap);
+        syncNotificationTray(res.bootstrap, false);
         setRole('coordinator');
         setStaffId(res.bootstrap.staffId || null);
         setCoordPane('inbox');
@@ -697,6 +858,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await setAuthToken(res.token);
         setOnline(true);
         setData(res.bootstrap);
+        syncNotificationTray(res.bootstrap, false);
         setRole('admin');
         setStaffId(null);
         setAdminPane('overview');
@@ -744,6 +906,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     endSafeCall();
     setWalkEnd(0);
     await setAuthToken(null);
+    notifBaselineReadyRef.current = false;
+    seenNotifIdsRef.current.clear();
     setRole(null);
     setStaffId(null);
     setStudentScreen('home');
@@ -845,6 +1009,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showToast(err.message);
           return null;
         }
+        const cleanText = payload.text.trim();
+        const alphaLen = cleanText.replace(/[^a-zA-Z0-9]/g, '').length;
+        const spamCheckReason =
+          /(.)\1{5,}/.test(cleanText) || alphaLen < 6
+            ? 'Looks like gibberish or test text. Please describe the real issue clearly.'
+            : data.reports.filter((r) => r.sid === stu.sid && r.time >= Date.now() - 5 * 60 * 1000).length >= 3
+              ? 'Too many reports in 5 minutes. Please wait before submitting another.'
+              : data.reports.some(
+                    (r) => r.sid === stu.sid && r.time >= Date.now() - 10 * 60 * 1000 && r.text.toLowerCase() === cleanText.toLowerCase()
+                  )
+                ? 'Duplicate report already submitted recently.'
+                : null;
+        if (spamCheckReason) {
+          showToast(spamCheckReason);
+          return null;
+        }
+
         const tr = triageIssue(payload.mod, payload.type, payload.text);
         const location = payload.loc || LOCS[0];
         const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
@@ -875,23 +1056,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'PENDING_ADMIN'
             : 'NONE';
 
-        const candidates = data.staff.filter((s) => s.m === payload.mod);
+        const candidates = [...data.staff.filter((s) => s.m === payload.mod)];
         const ruleTarget = data.rules[`${payload.mod}|${payload.type}`];
-        let to = ruleTarget || 'none';
-        if (!ruleTarget && candidates.length) {
-          candidates.sort((a, b) => {
-            const oa = data.reports.filter((x) => x.to === a.id && x.status !== 'Resolved').length;
-            const ob = data.reports.filter((x) => x.to === b.id && x.status !== 'Resolved').length;
-            return oa - ob;
-          });
-          to = candidates[0].id;
+        candidates.sort((a, b) => {
+          const oa = data.reports.filter((x) => (x.assignedIds?.includes(a.id) || x.to === a.id) && x.status !== 'Resolved').length;
+          const ob = data.reports.filter((x) => (x.assignedIds?.includes(b.id) || x.to === b.id) && x.status !== 'Resolved').length;
+          return oa - ob;
+        });
+        const assignedIds: string[] = [];
+        if (ruleTarget && ruleTarget !== 'none') assignedIds.push(ruleTarget);
+        const desiredCount = finalPriority === 'High' || escalated ? 2 : 1;
+        for (const c of candidates) {
+          if (assignedIds.length >= desiredCount) break;
+          if (!assignedIds.includes(c.id)) assignedIds.push(c.id);
         }
+        const to = assignedIds[0] || 'none';
         const now = Date.now();
         const nr: Report = {
           id: `R${1001 + data.reports.length}`,
           mod: payload.mod,
           type: payload.type,
-          text: payload.text.trim(),
+          text: cleanText,
           loc: location,
           status: 'Received',
           time: now,
@@ -905,6 +1090,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           aiVerification: aiVerify,
           broadcastStatus,
           to,
+          assignedIds,
+          isSpam: false,
+          spamReason: null,
           escalated,
           ...tr,
           p: finalPriority,
@@ -939,34 +1127,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
+        const offlineNotifs = [
+          {
+            id: `NS_${now}`,
+            type: 'Report Submitted',
+            title: `Report ${nr.id} Received`,
+            body: `${nr.type} at ${nr.loc} was assigned to ${assignedIds.length} coordinator(s).`,
+            time: now,
+            unread: true,
+            targetRole: 'student',
+            targetId: stu.sid,
+          },
+          ...assignedIds.map((cid, idx) => ({
+            id: `NC_${now}_${idx}`,
+            type: 'New Assigned Report',
+            title: `New ${nr.p} Case: ${nr.id}`,
+            body: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 70)}`,
+            time: now,
+            unread: true,
+            targetRole: 'coordinator',
+            targetId: cid,
+          })),
+          {
+            id: `NA_${now}`,
+            type: 'New Campus Report',
+            title: `${nr.p} Report ${nr.id}`,
+            body: `${nr.type} at ${nr.loc} assigned to ${assignedIds.join(', ') || 'wing queue'}.`,
+            time: now,
+            unread: true,
+            targetRole: 'admin',
+            targetId: 'admin',
+          },
+        ];
+        if (newBroadcast) {
+          offlineNotifs.unshift({
+            id: `NEB_${now}`,
+            type: 'Emergency Broadcast',
+            title: `🚨 ${newBroadcast.title}`,
+            body: `AI verified real evidence (${aiVerify.confidence}%). Broadcasted to all students.`,
+            time: now,
+            unread: true,
+            targetRole: 'all',
+            targetId: '',
+          });
+        }
+
         applyUpdate((prev) => ({
           ...prev,
           reports: [nr, ...prev.reports.map((r) => (matching.some((m) => m.id === r.id) ? { ...r, clusterCount, p: 'High' as const, escalated: true } : r))],
           emergencyBroadcasts: newBroadcast
             ? [newBroadcast, ...(prev.emergencyBroadcasts || [])]
             : prev.emergencyBroadcasts || [],
-          notifications: newBroadcast
+          notifications: [...offlineNotifs, ...prev.notifications],
+          notes: assignedIds.length
             ? [
-                {
-                  id: `N${now + 1}`,
-                  type: 'Emergency Broadcast',
-                  title: `🚨 ${newBroadcast.title}`,
-                  body: `AI verified real evidence (${aiVerify.confidence}%). Broadcasted to all students.`,
+                ...assignedIds.map((cid) => ({
+                  id: nr.id,
+                  to: cid,
                   time: now,
-                  unread: true,
-                },
-                ...prev.notifications,
+                  txt: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 80)} · Priority: ${nr.p}`,
+                })),
+                ...prev.notes,
               ]
-            : prev.notifications,
-          notes:
-            to !== 'none'
-              ? [{ id: nr.id, to, time: now, txt: `${nr.type} at ${nr.loc}: ${nr.text.slice(0, 80)} · Priority: ${nr.p}` }, ...prev.notes]
-              : prev.notes,
+            : prev.notes,
         }));
         setLastCreatedReportId(nr.id);
         setStudentScreen('mine');
-        const st = data.staff.find((s) => s.id === to);
-        if (st) showToast(`AI assigned ${nr.id} to ${st.n}`);
+        const names = assignedIds.map((cid) => data.staff.find((s) => s.id === cid)?.n).filter(Boolean).join(', ');
+        if (names) showToast(`Assigned ${nr.id} to ${names}`);
         return nr;
       }
     },
@@ -1393,26 +1621,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
         }));
       } catch {
-        applyUpdate((prev) => ({
-          ...prev,
-          reports: prev.reports.map((r) =>
-            r.id === id
-              ? {
-                  ...r,
-                  status: 'In review',
-                  log: [
-                    ...(r.log || []),
-                    {
-                      by: staffId || 'admin',
-                      t: 'Okay — Coordinator acknowledged the report and started reviewing the issue.',
-                      time: Date.now(),
-                      st: 'In review',
-                    },
-                  ],
-                }
-              : r
-          ),
-        }));
+        const now = Date.now();
+        applyUpdate((prev) => {
+          const rep = prev.reports.find((x) => x.id === id);
+          return {
+            ...prev,
+            reports: prev.reports.map((r) =>
+              r.id === id
+                ? {
+                    ...r,
+                    status: 'In review',
+                    log: [
+                      ...(r.log || []),
+                      {
+                        by: staffId || 'admin',
+                        t: 'Okay — Coordinator acknowledged the report and started reviewing the issue.',
+                        time: now,
+                        st: 'In review',
+                      },
+                    ],
+                  }
+                : r
+            ),
+            notifications: rep
+              ? [
+                  {
+                    id: `NACK_${now}`,
+                    type: 'Report Acknowledged',
+                    title: `Report ${id} In Review`,
+                    body: 'A coordinator acknowledged your report and began reviewing it.',
+                    time: now,
+                    unread: true,
+                    targetRole: 'student',
+                    targetId: rep.sid,
+                  },
+                  ...prev.notifications,
+                ]
+              : prev.notifications,
+          };
+        });
       }
       showToast('Okay — Report acknowledged & moved to In review');
     },
@@ -1436,18 +1683,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
         }));
       } catch {
-        applyUpdate((prev) => ({
-          ...prev,
-          reports: prev.reports.map((r) =>
-            r.id === id
-              ? {
-                  ...r,
-                  status: nextStatus,
-                  log: [...(r.log || []), { by: staffId || 'admin', t: text.trim(), time: Date.now(), st: nextStatus }],
-                }
-              : r
-          ),
-        }));
+        const now = Date.now();
+        applyUpdate((prev) => {
+          const rep = prev.reports.find((x) => x.id === id);
+          return {
+            ...prev,
+            reports: prev.reports.map((r) =>
+              r.id === id
+                ? {
+                    ...r,
+                    status: nextStatus,
+                    log: [...(r.log || []), { by: staffId || 'admin', t: text.trim(), time: now, st: nextStatus }],
+                  }
+                : r
+            ),
+            notifications: rep
+              ? [
+                  {
+                    id: `NUPD_${now}`,
+                    type: resolve ? 'Report Resolved' : 'Progress Update',
+                    title: `${resolve ? 'Resolved' : 'Update'}: ${id}`,
+                    body: text.trim().slice(0, 90),
+                    time: now,
+                    unread: true,
+                    targetRole: 'student',
+                    targetId: rep.sid,
+                  },
+                  ...prev.notifications,
+                ]
+              : prev.notifications,
+          };
+        });
       }
       showToast(resolve ? 'Issue marked as Resolved' : 'Progress update sent to student');
       return true;
@@ -1532,7 +1798,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const adminPatchReport = useCallback(
-    async (id: string, patch: { status?: string; assignedTo?: string }) => {
+    async (id: string, patch: { status?: string; assignedTo?: string; assignedIds?: string[] }) => {
       try {
         const res = await apiRequest<{ report: Report }>(`/reports/${id}`, { method: 'PATCH', body: patch });
         applyUpdate((prev) => ({
@@ -1546,15 +1812,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (r.id !== id) return r;
             const next = { ...r };
             if (patch.status) next.status = patch.status as any;
-            if (patch.assignedTo !== undefined) {
-              next.to = patch.assignedTo || 'none';
+            if (Array.isArray(patch.assignedIds)) {
+              const cleaned = Array.from(new Set(patch.assignedIds.filter((x) => x && x !== 'none')));
+              next.assignedIds = cleaned;
+              next.to = cleaned[0] || 'none';
+              next.man = true;
+            } else if (patch.assignedTo !== undefined) {
+              const target = patch.assignedTo || 'none';
+              next.to = target;
+              next.assignedIds = target !== 'none' ? [target] : [];
               next.man = true;
             }
             return next;
           }),
         }));
       }
-      showToast(patch.status ? 'Status updated' : patch.assignedTo ? 'Coordinator updated' : 'Unassigned');
+      showToast(
+        patch.status
+          ? 'Status updated'
+          : Array.isArray(patch.assignedIds)
+            ? patch.assignedIds.length
+              ? `Assigned ${patch.assignedIds.length} coordinator(s)`
+              : 'Unassigned'
+            : patch.assignedTo
+              ? 'Coordinator updated'
+              : 'Unassigned'
+      );
+    },
+    [applyUpdate, showToast]
+  );
+
+  const markReportSpam = useCallback(
+    async (id: string, isSpam: boolean, reason?: string) => {
+      try {
+        const res = await apiRequest<{ report: Report }>(`/reports/${id}/mark-spam`, {
+          method: 'POST',
+          body: { isSpam, reason },
+        });
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
+        }));
+      } catch {
+        const now = Date.now();
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  isSpam,
+                  spamReason: isSpam ? reason || 'Marked as spam by reviewer' : null,
+                  log: [
+                    ...(r.log || []),
+                    {
+                      by: staffId || 'admin',
+                      t: isSpam ? 'Marked as spam report.' : 'Restored from spam filter.',
+                      time: now,
+                      st: r.status,
+                    },
+                  ],
+                }
+              : r
+          ),
+        }));
+      }
+      showToast(isSpam ? 'Report marked as spam' : 'Report restored from spam');
+    },
+    [applyUpdate, showToast, staffId]
+  );
+
+  const flagRideSpam = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ ride: RidePool }>(`/rides/${id}/flag-spam`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => (r.id === id ? res.ride : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) =>
+            r.id === id ? { ...r, spamReports: (r.spamReports || 0) + 1 } : r
+          ),
+        }));
+      }
+      showToast('Ride flagged as spam for admin review');
+    },
+    [applyUpdate, showToast]
+  );
+
+  const flagPaperSpam = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ paper: QuestionPaper }>(`/papers/${id}/flag-spam`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: (prev.questionPapers || []).map((p) => (p.id === id ? res.paper : p)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          questionPapers: (prev.questionPapers || []).map((p) =>
+            p.id === id ? { ...p, spamReports: (p.spamReports || 0) + 1 } : p
+          ),
+        }));
+      }
+      showToast('Question paper flagged as spam for admin review');
     },
     [applyUpdate, showToast]
   );
@@ -1902,6 +2267,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendReportChat,
         rateReport,
         adminPatchReport,
+        markReportSpam,
+        flagRideSpam,
+        flagPaperSpam,
         rebalanceCases,
         addCoordinator,
         removeCoordinator,
@@ -1922,6 +2290,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveReportBroadcast,
         rejectReportBroadcast,
         resolveEmergencyBroadcast,
+        otaVersion,
+        availableUpdate,
+        applyingUpdate,
+        dismissAppUpdate: () => setAvailableUpdate(null),
+        checkAppUpdate,
+        applyAvailableUpdate,
       }}
     >
       {children}

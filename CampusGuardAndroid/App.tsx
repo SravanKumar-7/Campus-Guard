@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Image, Modal, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Image, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from './src/constants/theme';
 import { COLLEGE_NAME } from './src/constants/campusData';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { dialNumber } from './src/native/CampusNative';
-import { AppButton, GradientBox, ImagePreviewModal, Tag, ToastBanner } from './src/components/UI';
+import { AppButton, GradientBox, ImagePreviewModal, Tag, ToastBanner, useKeyboardHeight } from './src/components/UI';
 import {
   NotificationsModal,
   StudentBottomNav,
@@ -43,14 +43,24 @@ const RootShell: React.FC = () => {
     setPreviewPhoto,
     activeEmergencyPopup,
     dismissEmergencyPopup,
+    refreshBootstrap,
+    showToast,
+    availableUpdate,
+    applyingUpdate,
+    dismissAppUpdate,
+    applyAvailableUpdate,
   } = useApp();
 
   const insets = useSafeAreaInsets();
+  const kbHeight = useKeyboardHeight();
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
   const splashOpacity = useRef(new Animated.Value(1)).current;
   const scrollRef = useRef<any>(null);
+  const scrollOffsetsRef = useRef<Record<string, number>>({});
+  const prevRoleRef = useRef<string | null>(role);
 
   useEffect(() => {
     if (!ready) return;
@@ -65,8 +75,29 @@ const RootShell: React.FC = () => {
   }, [ready, splashOpacity]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (prevRoleRef.current !== role) {
+      prevRoleRef.current = role;
+      scrollOffsetsRef.current = {};
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    if (studentScreen === 'form') {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    const targetY = scrollOffsetsRef.current[studentScreen] || 0;
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: targetY, animated: false });
+    }, 24);
+    return () => clearTimeout(timer);
   }, [studentScreen, role]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    const ok = await refreshBootstrap();
+    setRefreshing(false);
+    showToast(ok ? 'Synced live updates' : 'Offline — showing local data');
+  };
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -158,10 +189,17 @@ const RootShell: React.FC = () => {
           <ScrollView
             ref={scrollRef}
             style={{ flex: 1 }}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              if (studentScreen !== 'form') {
+                scrollOffsetsRef.current[studentScreen] = e.nativeEvent.contentOffset.y;
+              }
+            }}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
             contentContainerStyle={{
               padding: 14,
               paddingTop: Math.max(14, insets.top + 8),
-              paddingBottom: Math.max(115, insets.bottom + 98),
+              paddingBottom: Math.max(115, insets.bottom + 98) + kbHeight,
             }}
             keyboardShouldPersistTaps="handled"
           >
@@ -177,6 +215,48 @@ const RootShell: React.FC = () => {
 
       <ToastBanner message={toastMsg} />
       <ImagePreviewModal uri={previewPhoto} onClose={() => setPreviewPhoto(null)} />
+
+      <Modal
+        visible={Boolean(availableUpdate)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (availableUpdate && !availableUpdate.forceUpdate && !applyingUpdate) dismissAppUpdate();
+        }}
+      >
+        <View style={styles.emergBackdrop}>
+          <View style={[styles.emergCard, { borderColor: COLORS.primary }]}>
+            <GradientBox colors={[COLORS.heroDark, COLORS.primary]} borderRadius={16} style={styles.emergHeader}>
+              <Text style={styles.emergBadge}>
+                {availableUpdate?.kind === 'ota' ? '⚡ INSTANT LIVE UPDATE READY' : '🆕 APP UPDATE AVAILABLE'}
+              </Text>
+              <Text style={styles.emergTitle}>CampusGuard v{availableUpdate?.versionName}</Text>
+              <Text style={styles.emergLoc}>
+                {availableUpdate?.kind === 'ota'
+                  ? 'Applies directly inside the app — no APK reinstall needed'
+                  : 'Tap below to download and install the new version'}
+              </Text>
+            </GradientBox>
+            <View style={styles.emergBody}>
+              {availableUpdate?.notes ? <Text style={styles.emergDesc}>{availableUpdate.notes}</Text> : null}
+              <AppButton
+                title={
+                  applyingUpdate
+                    ? 'Applying Update...'
+                    : availableUpdate?.kind === 'ota'
+                      ? '⚡ Apply Update Now'
+                      : 'Download & Install Update'
+                }
+                disabled={applyingUpdate}
+                onPress={applyAvailableUpdate}
+              />
+              {!availableUpdate?.forceUpdate && !applyingUpdate ? (
+                <AppButton title="Later" variant="ghost" onPress={dismissAppUpdate} />
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={Boolean(activeEmergencyPopup)}

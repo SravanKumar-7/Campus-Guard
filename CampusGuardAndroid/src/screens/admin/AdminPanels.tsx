@@ -344,6 +344,7 @@ export const AdminReportsPanel: React.FC = () => {
     blockFilter,
     setBlockFilter,
     adminPatchReport,
+    markReportSpam,
     exportCsv,
     setPreviewPhoto,
     showToast,
@@ -352,9 +353,15 @@ export const AdminReportsPanel: React.FC = () => {
   const [wingFilter, setWingFilter] = useState<string>('all');
   const [csvText, setCsvText] = useState<string | null>(null);
   const [pickerTarget, setPickerTarget] = useState<{ reportId: string; mode: 'staff' | 'status' } | null>(null);
+  const [draftAssignedIds, setDraftAssignedIds] = useState<string[]>([]);
 
+  const spamCount = data.reports.filter((r) => r.isSpam).length;
   const rows = data.reports
-    .filter((r) => (wingFilter === 'all' || r.mod === wingFilter) && (!blockFilter || r.loc === blockFilter))
+    .filter((r) =>
+      wingFilter === 'spam'
+        ? Boolean(r.isSpam)
+        : !r.isSpam && (wingFilter === 'all' || r.mod === wingFilter) && (!blockFilter || r.loc === blockFilter)
+    )
     .sort((a, b) => b.time - a.time);
 
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'Unassigned';
@@ -403,6 +410,14 @@ export const AdminReportsPanel: React.FC = () => {
                 </Text>
               </TouchableOpacity>
             ))}
+            <TouchableOpacity
+              onPress={() => setWingFilter('spam')}
+              style={[styles.chip, wingFilter === 'spam' && styles.chipOn]}
+            >
+              <Text style={[styles.chipTxt, wingFilter === 'spam' && { color: '#fff' }]}>
+                🚫 Spam ({spamCount})
+              </Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
 
@@ -425,55 +440,83 @@ export const AdminReportsPanel: React.FC = () => {
         ) : null}
       </Card>
 
-      {rows.map((r) => (
-        <Card key={r.id}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.bold}>
-              {r.id} · {formatTime(r.time)}
-            </Text>
-            <Tag label={r.escalated ? 'Escalated' : r.p} tone={r.escalated ? 'Escalated' : r.p} />
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-            <Text style={{ fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink }}>{r.type}</Text>
-            <Tag label={data.wings[r.mod]?.n || r.mod} />
-          </View>
-          <Text style={{ fontFamily: FONTS.sans, fontSize: 13.5, color: COLORS.ink, marginVertical: 6 }}>{r.text}</Text>
-          {r.photo ? (
-            <View style={{ alignSelf: 'flex-start', marginBottom: 6 }}>
-              <AppButton title="🖼️ Photo" small variant="ghost" onPress={() => setPreviewPhoto(r.photo)} />
+      {rows.map((r) => {
+        const assignedList = r.assignedIds?.length
+          ? r.assignedIds
+          : r.to && r.to !== 'none'
+            ? [r.to]
+            : [];
+        const assignedLabel = assignedList.length ? assignedList.map(nm).join(', ') : 'Unassigned';
+        return (
+          <Card key={r.id}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.bold}>
+                {r.id} · {formatTime(r.time)}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {r.isSpam ? <Tag label="🚫 Spam" tone="Escalated" /> : null}
+                <Tag label={r.escalated ? 'Escalated' : r.p} tone={r.escalated ? 'Escalated' : r.p} />
+              </View>
             </View>
-          ) : null}
-          <Text style={styles.muted}>
-            Location: <Text style={styles.bold}>{r.loc}</Text> ({campusOf(r.loc)})
-          </Text>
-          <Text style={styles.muted}>
-            Reporter: {r.anon ? 'Anonymous' : `${r.by} (${formatPhone(r.mobile)})`}
-          </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+              <Text style={{ fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink }}>{r.type}</Text>
+              <Tag label={data.wings[r.mod]?.n || r.mod} />
+              {assignedList.length > 1 ? <Tag label={`${assignedList.length} Coordinators`} /> : null}
+            </View>
+            <Text style={{ fontFamily: FONTS.sans, fontSize: 13.5, color: COLORS.ink, marginVertical: 6 }}>{r.text}</Text>
+            {r.isSpam && r.spamReason ? (
+              <Text style={[styles.muted, { color: COLORS.red, marginBottom: 4 }]}>Spam reason: {r.spamReason}</Text>
+            ) : null}
+            {r.photo ? (
+              <View style={{ alignSelf: 'flex-start', marginBottom: 6 }}>
+                <AppButton title="🖼️ Photo" small variant="ghost" onPress={() => setPreviewPhoto(r.photo)} />
+              </View>
+            ) : null}
+            <Text style={styles.muted}>
+              Location: <Text style={styles.bold}>{r.loc}</Text> ({campusOf(r.loc)})
+            </Text>
+            <Text style={styles.muted}>
+              Reporter: {r.anon ? 'Anonymous' : `${r.by} (${formatPhone(r.mobile)})`}
+            </Text>
 
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-            <TouchableOpacity
-              style={styles.selectBox}
-              onPress={() => setPickerTarget({ reportId: r.id, mode: 'staff' })}
-            >
-              <Text style={styles.selectLbl}>Coordinator</Text>
-              <Text style={styles.selectVal} numberOfLines={1}>{nm(r.to)} ▾</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.selectBox}
-              onPress={() => setPickerTarget({ reportId: r.id, mode: 'status' })}
-            >
-              <Text style={styles.selectLbl}>Status</Text>
-              <Text style={styles.selectVal}>{r.status} ▾</Text>
-            </TouchableOpacity>
-          </View>
-        </Card>
-      ))}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TouchableOpacity
+                style={styles.selectBox}
+                onPress={() => {
+                  setDraftAssignedIds(assignedList);
+                  setPickerTarget({ reportId: r.id, mode: 'staff' });
+                }}
+              >
+                <Text style={styles.selectLbl}>Coordinators ({assignedList.length})</Text>
+                <Text style={styles.selectVal} numberOfLines={1}>{assignedLabel} ▾</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.selectBox}
+                onPress={() => setPickerTarget({ reportId: r.id, mode: 'status' })}
+              >
+                <Text style={styles.selectLbl}>Status</Text>
+                <Text style={styles.selectVal}>{r.status} ▾</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+              <AppButton
+                title={r.isSpam ? '✓ Not Spam' : '🚫 Mark Spam'}
+                small
+                variant={r.isSpam ? 'ok' : 'ghost'}
+                onPress={() => markReportSpam(r.id, !r.isSpam, r.isSpam ? undefined : 'Marked as spam by Admin')}
+              />
+            </View>
+          </Card>
+        );
+      })}
 
       <Modal visible={!!pickerTarget} transparent animationType="fade" onRequestClose={() => setPickerTarget(null)}>
         <TouchableOpacity activeOpacity={1} onPress={() => setPickerTarget(null)} style={styles.modalBg}>
-          <Card style={{ width: '100%', maxHeight: '70%' }}>
+          <Card style={{ width: '100%', maxHeight: '75%' }}>
             <Text style={[styles.cardH3, { marginBottom: 10 }]}>
-              {pickerTarget?.mode === 'status' ? 'Update Report Status' : 'Assign Coordinator'}
+              {pickerTarget?.mode === 'status'
+                ? 'Update Report Status'
+                : `Assign Coordinators (${draftAssignedIds.length} selected)`}
             </Text>
             <ScrollView>
               {pickerTarget?.mode === 'status' ? (
@@ -491,32 +534,52 @@ export const AdminReportsPanel: React.FC = () => {
                 ))
               ) : (
                 <>
-                  <TouchableOpacity
-                    style={styles.pickerItem}
-                    onPress={() => {
-                      if (pickerTarget) adminPatchReport(pickerTarget.reportId, { assignedTo: '' });
-                      setPickerTarget(null);
-                    }}
-                  >
-                    <Text style={styles.pickerItemTxt}>Unassigned</Text>
-                  </TouchableOpacity>
-                  {data.staff.map((s) => (
-                    <TouchableOpacity
-                      key={s.id}
-                      style={styles.pickerItem}
-                      onPress={() => {
-                        if (pickerTarget) adminPatchReport(pickerTarget.reportId, { assignedTo: s.id });
-                        setPickerTarget(null);
-                      }}
-                    >
-                      <Text style={styles.pickerItemTxt}>
-                        {s.n} · {s.r}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                  {data.staff.map((s) => {
+                    const checked = draftAssignedIds.includes(s.id);
+                    const wingName = data.wings[s.m]?.n || s.m;
+                    return (
+                      <TouchableOpacity
+                        key={s.id}
+                        style={styles.pickerItem}
+                        onPress={() =>
+                          setDraftAssignedIds((prev) =>
+                            prev.includes(s.id) ? prev.filter((x) => x !== s.id) : [...prev, s.id]
+                          )
+                        }
+                      >
+                        <Text style={[styles.pickerItemTxt, checked && { fontFamily: FONTS.sansBold, color: COLORS.primary }]}>
+                          {checked ? '☑ ' : '☐ '}
+                          {s.n} · {wingName} ({s.r})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </>
               )}
             </ScrollView>
+            {pickerTarget?.mode === 'staff' ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 12 }}>
+                <AppButton
+                  title="Clear"
+                  small
+                  variant="ghost"
+                  onPress={() => setDraftAssignedIds([])}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <AppButton title="Cancel" small variant="ghost" onPress={() => setPickerTarget(null)} />
+                  <AppButton
+                    title={`Save Team (${draftAssignedIds.length})`}
+                    small
+                    onPress={() => {
+                      if (pickerTarget) {
+                        adminPatchReport(pickerTarget.reportId, { assignedIds: draftAssignedIds });
+                      }
+                      setPickerTarget(null);
+                    }}
+                  />
+                </View>
+              </View>
+            ) : null}
           </Card>
         </TouchableOpacity>
       </Modal>
@@ -537,7 +600,8 @@ export const AdminTeamPanel: React.FC = () => {
 
   const [rulePickerKey, setRulePickerKey] = useState<string | null>(null);
 
-  const openCount = (id: string) => data.reports.filter((r) => r.to === id && r.status !== 'Resolved').length;
+  const openCount = (id: string) =>
+    data.reports.filter((r) => (r.assignedIds?.includes(id) || r.to === id) && r.status !== 'Resolved' && !r.isSpam).length;
   const wingEntries = Object.entries(data.wings);
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'AI Auto-Balance';
 

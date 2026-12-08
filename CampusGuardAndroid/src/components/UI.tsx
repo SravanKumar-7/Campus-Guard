@@ -1,8 +1,10 @@
 import React from 'react';
 import {
   Image,
+  Keyboard,
   LayoutChangeEvent,
   Modal,
+  Platform,
   StyleSheet,
   Switch,
   Text,
@@ -11,6 +13,25 @@ import {
   ViewStyle,
   StyleProp,
 } from 'react-native';
+
+export function useKeyboardHeight(): number {
+  const [kbHeight, setKbHeight] = React.useState(0);
+  React.useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEvt, (e) => {
+      setKbHeight(e.endCoordinates?.height || 0);
+    });
+    const s2 = Keyboard.addListener(hideEvt, () => {
+      setKbHeight(0);
+    });
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
+  return kbHeight;
+}
 import Svg, { Defs, LinearGradient as SvgGradient, Rect, Stop } from 'react-native-svg';
 import { COLORS, FONTS } from '../constants/theme';
 

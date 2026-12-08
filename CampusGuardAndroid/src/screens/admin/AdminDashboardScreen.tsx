@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from '../../constants/theme';
 import {
@@ -12,7 +12,8 @@ import {
 import { AdminPane } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
-import { AppButton, Card, GradientBox, Tag } from '../../components/UI';
+import { AppButton, Card, GradientBox, Tag, useKeyboardHeight } from '../../components/UI';
+import { NotificationsModal } from '../../components/StudentChrome';
 import {
   AdminCampusStatsPanel,
   AdminOverviewPanel,
@@ -34,10 +35,16 @@ export const AdminDashboardScreen: React.FC = () => {
     rejectReportBroadcast,
     resolveEmergencyBroadcast,
     setPreviewPhoto,
+    refreshBootstrap,
+    showToast,
   } = useApp();
 
   const insets = useSafeAreaInsets();
+  const kbHeight = useKeyboardHeight();
+  const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const unreadNotifs = (data.notifications || []).filter((n) => n.unread).length;
   const [annText, setAnnText] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
@@ -399,13 +406,22 @@ export const AdminDashboardScreen: React.FC = () => {
 
   const activePaneObj = navItems.find((i) => i.key === adminPane) || navItems[0];
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    const ok = await refreshBootstrap();
+    setRefreshing(false);
+    showToast(ok ? 'Synced latest reports & alerts' : 'Offline — showing saved data');
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
         contentContainerStyle={{
           padding: 14,
           paddingTop: Math.max(14, insets.top + 8),
-          paddingBottom: Math.max(88, insets.bottom + 76),
+          paddingBottom: Math.max(88, insets.bottom + 76) + kbHeight,
         }}
       >
         <View style={styles.adminTopBar}>
@@ -418,6 +434,14 @@ export const AdminDashboardScreen: React.FC = () => {
               {activePaneObj.icon} {activePaneObj.label}
             </Text>
           </View>
+          <TouchableOpacity onPress={() => setNotifOpen(true)} style={styles.iconBtn} accessibilityLabel="Notifications">
+            <Text style={styles.iconBtnTxt}>🔔</Text>
+            {unreadNotifs > 0 ? (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeTxt}>{unreadNotifs > 9 ? '9+' : unreadNotifs}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
           <AppButton title="Log out ↗" small variant="ghost" onPress={logout} />
         </View>
 
@@ -450,7 +474,7 @@ export const AdminDashboardScreen: React.FC = () => {
       ) : null}
 
       <Modal visible={chatOpen} transparent animationType="slide" onRequestClose={() => setChatOpen(false)}>
-        <View style={styles.chatModalBg}>
+        <View style={[styles.chatModalBg, { paddingBottom: Math.max(12, kbHeight + 8) }]}>
           <View style={styles.chatBox}>
             <View style={styles.chatHd}>
               <Text style={{ color: '#ffffff', fontFamily: FONTS.sansBold, fontSize: 15 }}>🤖 CampusGuard Admin AI</Text>
@@ -560,6 +584,8 @@ export const AdminDashboardScreen: React.FC = () => {
           <TouchableOpacity style={{ flex: 1 }} onPress={() => setMenuOpen(false)} />
         </View>
       </Modal>
+
+      <NotificationsModal visible={notifOpen} onClose={() => setNotifOpen(false)} />
     </View>
   );
 };
@@ -791,6 +817,23 @@ const styles = StyleSheet.create({
   iconBtnTxt: {
     fontSize: 17,
     color: COLORS.ink,
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#ef4444',
+    borderRadius: 99,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeTxt: {
+    color: '#ffffff',
+    fontFamily: FONTS.sansBold,
+    fontSize: 10,
   },
   drawerBg: {
     flex: 1,

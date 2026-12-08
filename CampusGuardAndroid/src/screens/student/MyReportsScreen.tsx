@@ -67,7 +67,9 @@ export const MyReportsScreen: React.FC<{
         </Card>
       ) : (
         myReports.map((r) => {
-          const staff = data.staff.find((s) => s.id === r.to);
+          const assignedIds = r.assignedIds?.length ? r.assignedIds : r.to && r.to !== 'none' ? [r.to] : [];
+          const team = assignedIds.map((id) => data.staff.find((s) => s.id === id)).filter(Boolean) as typeof data.staff;
+          const staff = team[0] || data.staff.find((s) => s.id === r.to);
           const idx = statuses.indexOf(r.status);
           const wing = data.wings[r.mod];
 
@@ -115,9 +117,11 @@ export const MyReportsScreen: React.FC<{
                   <Avatar name={staff.n} size="sm" />
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted }}>
-                      Assigned Coordinator
+                      {team.length > 1 ? `Assigned Coordinators (${team.length})` : 'Assigned Coordinator'}
                     </Text>
-                    <Text style={{ fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.ink }}>{staff.n}</Text>
+                    <Text style={{ fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.ink }}>
+                      {team.map((m) => m.n).join(' & ')}
+                    </Text>
                     <Text style={styles.muted}>
                       {staff.r} · {formatPhone(staff.ph)}
                     </Text>

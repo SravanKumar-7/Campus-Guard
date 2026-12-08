@@ -12,11 +12,21 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import androidx.core.app.NotificationCompat
+import androidx.core.content.pm.PackageInfoCompat
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 
 class CampusNativeModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -136,6 +146,135 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("SMS_ERR", e.message)
+        }
+    }
+
+    private fun getInstalledBinaryCode(): Int {
+        return try {
+            val info = reactContext.packageManager.getPackageInfo(reactContext.packageName, 0)
+            PackageInfoCompat.getLongVersionCode(info).toInt()
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    @ReactMethod
+    fun getOtaInfo(promise: Promise) {
+        try {
+            val prefs = reactContext.getSharedPreferences("campusguard_ota", Context.MODE_PRIVATE)
+            val otaBundle = File(reactContext.filesDir, "ota/index.android.bundle")
+            val activeOta = if (otaBundle.exists() && otaBundle.length() >= 100_000L) {
+                prefs.getInt("ota_version", 0)
+            } else 0
+            val map = Arguments.createMap().apply {
+                putInt("otaVersionCode", activeOta)
+                putInt("binaryVersionCode", getInstalledBinaryCode())
+            }
+            promise.resolve(map)
+        } catch (e: Exception) {
+            promise.reject("OTA_INFO_ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun confirmOtaHealthy() {
+        try {
+            val prefs = reactContext.getSharedPreferences("campusguard_ota", Context.MODE_PRIVATE)
+            prefs.edit().putInt("boot_attempts", 0).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    @ReactMethod
+    fun downloadAndApplyOta(bundleUrl: String, otaVersionCode: Int, expectedSha256: String, apiKey: String, promise: Promise) {
+        Thread {
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL(bundleUrl)
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    if (apiKey.isNotBlank()) {
+                        setRequestProperty("apikey", apiKey)
+                    }
+                }
+                val status = conn.responseCode
+                if (status !in 200..299) {
+                    promise.reject("OTA_HTTP_ERR", "Update server returned HTTP $status")
+                    return@Thread
+                }
+
+                val otaDir = File(reactContext.filesDir, "ota").apply { mkdirs() }
+                val tmpFile = File(otaDir, "temp.bundle")
+                val targetFile = File(otaDir, "index.android.bundle")
+
+                val rawStream = BufferedInputStream(conn.inputStream, 16384)
+                rawStream.mark(4)
+                val hdr = ByteArray(2)
+                val readHdr = rawStream.read(hdr)
+                rawStream.reset()
+                val isGzip = readHdr == 2 && hdr[0] == 0x1f.toByte() && hdr[1] == 0x8b.toByte()
+                val decodedStream = if (isGzip) GZIPInputStream(rawStream) else rawStream
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                var totalBytes = 0L
+                val buf = ByteArray(16384)
+                FileOutputStream(tmpFile).use { out ->
+                    while (true) {
+                        val n = decodedStream.read(buf)
+                        if (n <= 0) break
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
+                        totalBytes += n
+                    }
+                }
+                decodedStream.close()
+
+                if (totalBytes < 100_000L) {
+                    tmpFile.delete()
+                    promise.reject("OTA_SIZE_ERR", "Downloaded bundle is too small ($totalBytes bytes)")
+                    return@Thread
+                }
+
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                if (expectedSha256.isNotBlank() && !actualHash.equals(expectedSha256, ignoreCase = true)) {
+                    tmpFile.delete()
+                    promise.reject("OTA_HASH_ERR", "Bundle integrity verification failed")
+                    return@Thread
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmpFile.renameTo(targetFile)) {
+                    tmpFile.copyTo(targetFile, overwrite = true)
+                    tmpFile.delete()
+                }
+
+                val prefs = reactContext.getSharedPreferences("campusguard_ota", Context.MODE_PRIVATE)
+                prefs.edit()
+                    .putInt("ota_version", otaVersionCode)
+                    .putInt("ota_binary_version", getInstalledBinaryCode())
+                    .putInt("boot_attempts", 0)
+                    .apply()
+
+                promise.resolve(true)
+            } catch (e: Exception) {
+                promise.reject("OTA_DL_ERR", e.message ?: "Failed to download live update")
+            } finally {
+                conn?.disconnect()
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun restartApp() {
+        try {
+            val launch = reactContext.packageManager.getLaunchIntentForPackage(reactContext.packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                reactContext.startActivity(launch)
+            }
+            Process.killProcess(Process.myPid())
+        } catch (_: Exception) {
         }
     }
 }

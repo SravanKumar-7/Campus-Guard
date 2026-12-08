@@ -74,4 +74,27 @@ router.post('/:id/download', authenticate, (req, res) => {
   return res.json({ paper: mapQuestionPaper(updated) });
 });
 
+router.post('/:id/flag-spam', authenticate, (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const row = db.prepare('SELECT * FROM question_papers WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Question paper not found' });
+  const nextCount = (row.spam_reports || 0) + 1;
+  db.prepare('UPDATE question_papers SET spam_reports = ? WHERE id = ?').run(nextCount, row.id);
+  const now = Date.now();
+  db.prepare(
+    'INSERT INTO notifications (id, college_code, type, title, body, time, unread, target_role, target_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)'
+  ).run(
+    `NF_PYQ_${now}`,
+    collegeCode,
+    'Spam Flag',
+    `PYQ ${row.subject_code} Flagged`,
+    `${row.subject_name} flagged ${nextCount} time(s) for review.`,
+    now,
+    'admin',
+    'admin'
+  );
+  const updated = db.prepare('SELECT * FROM question_papers WHERE id = ?').get(row.id);
+  return res.json({ paper: mapQuestionPaper(updated) });
+});
+
 module.exports = router;

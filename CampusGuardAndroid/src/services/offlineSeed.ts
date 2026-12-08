@@ -144,19 +144,29 @@ export const OFFLINE_STUDENTS: Array<StudentUser & { h: string }> = [
 ];
 
 export const OFFLINE_STAFF: Array<StaffMember & { pwh: string }> = [
-  // GFIT Coordinators (temp password: 1234)
+  // GFIT Coordinators (temp password: 1234) — 2 per wing
   { id: 'GF-H1', collegeCode: 'GFIT', n: 'Capt. Rao', r: 'Chief Security Officer', m: 'green', ph: '9111100001', cid: 'GF-C1', pwh: sha256('k|GF-C1|1234'), sos: true },
+  { id: 'GF-H2', collegeCode: 'GFIT', n: 'Ms. Priya Devi', r: 'Green Campus Coordinator', m: 'green', ph: '9111100011', cid: 'GF-C1B', pwh: sha256('k|GF-C1B|1234'), sos: true },
   { id: 'GF-D1', collegeCode: 'GFIT', n: 'Dr. Prasad', r: 'Campus Discipline Head', m: 'drug', ph: '9111100002', cid: 'GF-C2', pwh: sha256('k|GF-C2|1234'), sos: false },
+  { id: 'GF-D2', collegeCode: 'GFIT', n: 'Mr. Venkat Rao', r: 'Anti-Drug Cell Officer', m: 'drug', ph: '9111100012', cid: 'GF-C2B', pwh: sha256('k|GF-C2B|1234'), sos: false },
   { id: 'GF-W1', collegeCode: 'GFIT', n: 'Prof. Meera', r: 'Women’s Cell Head', m: 'women', ph: '9111100003', cid: 'GF-C3', pwh: sha256('k|GF-C3|1234'), sos: false },
+  { id: 'GF-W2', collegeCode: 'GFIT', n: 'Dr. Lakshmi Nair', r: 'Subhadra Shakti Coordinator', m: 'women', ph: '9111100013', cid: 'GF-C3B', pwh: sha256('k|GF-C3B|1234'), sos: false },
   { id: 'GF-C1', collegeCode: 'GFIT', n: 'Dr. Anil', r: 'Student Counsellor', m: 'well', ph: '9111100004', cid: 'GF-C4', pwh: sha256('k|GF-C4|1234'), sos: false },
+  { id: 'GF-C2', collegeCode: 'GFIT', n: 'Ms. Sneha Iyer', r: 'Wellbeing Coordinator', m: 'well', ph: '9111100014', cid: 'GF-C4B', pwh: sha256('k|GF-C4B|1234'), sos: false },
   { id: 'GF-M1', collegeCode: 'GFIT', n: 'Dr. Rahul', r: 'Campus Doctor', m: 'medical', ph: '9111100005', cid: 'GF-C5', pwh: sha256('k|GF-C5|1234'), sos: false },
+  { id: 'GF-M2', collegeCode: 'GFIT', n: 'Nurse Kavita', r: 'Medical Emergency Nurse', m: 'medical', ph: '9111100015', cid: 'GF-C5B', pwh: sha256('k|GF-C5B|1234'), sos: false },
 
-  // HCE Coordinators (temp password: 1234)
+  // HCE Coordinators (temp password: 1234) — 2 per wing
   { id: 'HC-H1', collegeCode: 'HCE', n: 'Inspector Kiran', r: 'Campus Security Lead', m: 'green', ph: '8111100001', cid: 'HC-C1', pwh: sha256('k|HC-C1|1234'), sos: true },
+  { id: 'HC-H2', collegeCode: 'HCE', n: 'Mr. Ramesh Babu', r: 'Green Campus Officer', m: 'green', ph: '8111100011', cid: 'HC-C1B', pwh: sha256('k|HC-C1B|1234'), sos: true },
   { id: 'HC-D1', collegeCode: 'HCE', n: 'Prof. Arvind', r: 'Chief Proctor', m: 'drug', ph: '8111100002', cid: 'HC-C2', pwh: sha256('k|HC-C2|1234'), sos: false },
+  { id: 'HC-D2', collegeCode: 'HCE', n: 'Ms. Shalini Rao', r: 'Vigilance Coordinator', m: 'drug', ph: '8111100012', cid: 'HC-C2B', pwh: sha256('k|HC-C2B|1234'), sos: false },
   { id: 'HC-W1', collegeCode: 'HCE', n: 'Ms. Kavya', r: 'Women’s Safety Officer', m: 'women', ph: '8111100003', cid: 'HC-C3', pwh: sha256('k|HC-C3|1234'), sos: false },
+  { id: 'HC-W2', collegeCode: 'HCE', n: 'Prof. Anitha', r: 'Subhadra Shakti Officer', m: 'women', ph: '8111100013', cid: 'HC-C3B', pwh: sha256('k|HC-C3B|1234'), sos: false },
   { id: 'HC-C1', collegeCode: 'HCE', n: 'Dr. Sneha', r: 'Wellbeing Counsellor', m: 'well', ph: '8111100004', cid: 'HC-C4', pwh: sha256('k|HC-C4|1234'), sos: false },
+  { id: 'HC-C2', collegeCode: 'HCE', n: 'Mr. Vivek Joshi', r: 'Peer Support Lead', m: 'well', ph: '8111100014', cid: 'HC-C4B', pwh: sha256('k|HC-C4B|1234'), sos: false },
   { id: 'HC-M1', collegeCode: 'HCE', n: 'Nurse Priya', r: 'Medical Officer', m: 'medical', ph: '8111100005', cid: 'HC-C5', pwh: sha256('k|HC-C5|1234'), sos: false },
+  { id: 'HC-M2', collegeCode: 'HCE', n: 'Dr. Karthik', r: 'Emergency Physician', m: 'medical', ph: '8111100015', cid: 'HC-C5B', pwh: sha256('k|HC-C5B|1234'), sos: false },
 ];
 
 export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPayload {
@@ -170,19 +180,24 @@ export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPa
     'women|Unsafe area': isHce ? 'HC-H1' : 'GF-H1',
   };
 
-  const raw: Array<[string, string, string, string, string, 'Received' | 'In review' | 'Resolved', number, boolean, string, string, string]> = isHce
+  const raw: Array<[string, string, string, string, string, 'Received' | 'In review' | 'Resolved', number, boolean, string, string, string, string[]]> = isHce
     ? [
-        ['R2001', 'green', 'Electricity overuse', 'Lab ACs left running overnight in Block C', 'Block C', 'In review', 2, false, 'Rohan Verma', 'HC101', '8000000001'],
-        ['R2002', 'medical', 'Injury or accident', 'Minor sprain at North Campus Ground', 'Ground', 'Resolved', 1, false, 'Meera Kulkarni', 'HC102', '8000000002'],
+        ['R2001', 'green', 'Electricity overuse', 'Lab ACs left running overnight in Block C', 'Block C', 'In review', 2, false, 'Rohan Verma', 'HC101', '8000000001', ['HC-H1', 'HC-H2']],
+        ['R2002', 'medical', 'Injury or accident', 'Minor sprain at North Campus Ground', 'Ground', 'Resolved', 1, false, 'Meera Kulkarni', 'HC102', '8000000002', ['HC-M1', 'HC-M2']],
+        ['R2003', 'women', 'Unsafe area', 'Dark walkway behind Girls Hostel Block B', 'Hostel', 'Received', 0.4, false, 'Meera Kulkarni', 'HC102', '8000000002', ['HC-W1', 'HC-W2']],
+        ['R2004', 'drug', 'Suspicious activity', 'Unknown group loitering near back gate', 'Back gate', 'In review', 0.2, true, 'Anonymous', 'Hidden', '8000000001', ['HC-D1', 'HC-D2']],
       ]
     : [
-        ['R1001', 'green', 'Water leakage', 'Tap leaking continuously in Block C washroom', 'Block C', 'In review', 1, false, 'Aarav Sharma', 'GF101', '9000000001'],
-        ['R1002', 'women', 'Unsafe area', 'Street light out near Main Gate pathway', 'Main gate', 'Received', 0.5, true, 'Anonymous', 'Hidden', '9000000002'],
+        ['R1001', 'green', 'Water leakage', 'Tap leaking continuously in Block C washroom', 'Block C', 'In review', 1, false, 'Aarav Sharma', 'GF101', '9000000001', ['GF-H1', 'GF-H2']],
+        ['R1002', 'women', 'Unsafe area', 'Street light out near Main Gate pathway', 'Main gate', 'Received', 0.5, true, 'Anonymous', 'Hidden', '9000000002', ['GF-W1', 'GF-W2']],
+        ['R1003', 'drug', 'Bullying / Ragging', 'Seniors intimidating first-year students near Canteen', 'Canteen', 'In review', 0.3, false, 'Aarav Sharma', 'GF101', '9000000001', ['GF-D1', 'GF-D2']],
+        ['R1004', 'medical', 'Injury or accident', 'Student fainted near Sports Ground', 'Ground', 'Received', 0.1, false, 'Diya Nair', 'GF102', '9000000002', ['GF-M1', 'GF-M2']],
       ];
 
   const reports: Report[] = raw.map((d) => {
     const time = now - Math.round(d[6] * 864e5);
     const tr = triageIssue(d[1], d[2], d[3]);
+    const assigned = d[11] || [];
     return {
       id: d[0],
       mod: d[1],
@@ -196,8 +211,11 @@ export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPa
       sid: d[9],
       mobile: d[10],
       photo: null,
-      to: '',
-      escalated: d[0] === 'R1002',
+      to: assigned[0] || '',
+      assignedIds: assigned,
+      isSpam: false,
+      spamReason: null,
+      escalated: d[0] === 'R1002' || d[0] === 'R2003',
       ...tr,
       log:
         d[5] === 'Resolved'
@@ -209,17 +227,16 @@ export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPa
 
   const notes: BootstrapPayload['notes'] = [];
   for (const r of reports) {
-    const ruleTarget = rules[`${r.mod}|${r.type}`];
-    if (ruleTarget) {
-      r.to = ruleTarget;
-    } else {
+    if (!r.assignedIds || r.assignedIds.length === 0) {
+      const ruleTarget = rules[`${r.mod}|${r.type}`];
       const candidates = staff.filter((s) => s.m === r.mod);
-      r.to = candidates[0]?.id || 'none';
+      r.to = ruleTarget || candidates[0]?.id || 'none';
+      r.assignedIds = r.to !== 'none' ? [r.to] : [];
     }
-    if (r.to !== 'none') {
+    for (const cid of r.assignedIds) {
       notes.unshift({
         id: r.id,
-        to: r.to,
+        to: cid,
         time: now,
         txt: `${r.type} at ${r.loc}: ${r.text.slice(0, 80)} · Priority: ${r.p}`,
       });
@@ -246,25 +263,79 @@ export function createInitialOfflineBootstrap(collegeCode = 'GFIT'): BootstrapPa
         ? { id: 1, name: 'Parent (HCE)', ph: '8000000099', rel: 'Parent' }
         : { id: 1, name: 'Parent (GFIT)', ph: '9000000099', rel: 'Parent' },
     ],
-    notifications: [
-      isHce
-        ? {
+    notifications: isHce
+      ? [
+          {
             id: 'N201',
             type: 'College Announcement',
             title: 'HCE Safety Portal Ready',
             body: 'Welcome to Horizon College of Engineering CampusGuard.',
             time: now - 18e5,
             unread: true,
-          }
-        : {
+            targetRole: 'all',
+          },
+          {
+            id: 'NC_HC1',
+            type: 'Assigned Report',
+            title: 'Case R2001 · Green Campus',
+            body: 'Assigned to Inspector Kiran & Mr. Ramesh Babu (Block C).',
+            time: now - 9e5,
+            unread: true,
+            targetRole: 'coordinator',
+            targetId: 'HC-H1',
+          },
+          {
+            id: 'NA_HC1',
+            type: 'Admin Alert',
+            title: 'High Priority · R2003 Unsafe area',
+            body: 'Women Cell team assigned at Hostel.',
+            time: now - 6e5,
+            unread: true,
+            targetRole: 'admin',
+            targetId: 'admin',
+          },
+        ]
+      : [
+          {
             id: 'N101',
             type: 'College Announcement',
             title: 'GFIT Safety Portal Ready',
             body: 'Welcome to Greenfield Institute of Technology CampusGuard.',
             time: now - 18e5,
             unread: true,
+            targetRole: 'all',
           },
-    ],
+          {
+            id: 'NC_GF1',
+            type: 'Assigned Report',
+            title: 'Case R1001 · Green Campus',
+            body: 'Assigned to Capt. Rao & Ms. Priya Devi (Block C).',
+            time: now - 9e5,
+            unread: true,
+            targetRole: 'coordinator',
+            targetId: 'GF-H1',
+          },
+          {
+            id: 'NC_GF2',
+            type: 'Assigned Report',
+            title: 'Case R1001 · Green Campus',
+            body: 'Assigned to Capt. Rao & Ms. Priya Devi (Block C).',
+            time: now - 9e5,
+            unread: true,
+            targetRole: 'coordinator',
+            targetId: 'GF-H2',
+          },
+          {
+            id: 'NA_GF1',
+            type: 'Admin Alert',
+            title: 'High Priority · R1002 Unsafe area',
+            body: 'Women Cell team assigned at Main gate.',
+            time: now - 6e5,
+            unread: true,
+            targetRole: 'admin',
+            targetId: 'admin',
+          },
+        ],
     ann: {
       text: isHce
         ? 'Welcome to Horizon College of Engineering. Report campus incidents or join student carpools safely.'

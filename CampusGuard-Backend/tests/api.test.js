@@ -281,6 +281,65 @@ async function run() {
     assert.ok(realFire.data.emergencyBroadcast);
     assert.strictEqual(realFire.data.emergencyBroadcast.status, 'ACTIVE');
 
+    // 11. Second wing coordinator login (GF-C1B), multi-coord PATCH, targeted notifications & spam flagging
+    const secondCoord = await request(port, 'POST', '/api/auth/coordinator/login', {
+      collegeCode: 'GFIT',
+      cid: 'GF-C1B',
+      password: '1234',
+    });
+    assert.strictEqual(secondCoord.status, 200);
+    assert.strictEqual(secondCoord.data.bootstrap.staffId, 'GF-H2');
+
+    const gfitAdminToken = gfitAdmin.data.token;
+    const multiAssign = await request(
+      port,
+      'PATCH',
+      `/api/reports/${repReq.data.report.id}`,
+      { assignedIds: ['GF-W1', 'GF-W2'] },
+      gfitAdminToken
+    );
+    assert.strictEqual(multiAssign.status, 200);
+    assert.deepStrictEqual(multiAssign.data.report.assignedIds, ['GF-W1', 'GF-W2']);
+
+    const gibberishSpam = await request(
+      port,
+      'POST',
+      '/api/reports',
+      { mod: 'green', type: 'Other', text: 'aaaaaaaaaaaaa spam', loc: 'Block C' },
+      studentToken
+    );
+    assert.strictEqual(gibberishSpam.status, 400);
+
+    const markSpam = await request(
+      port,
+      'POST',
+      `/api/reports/${repReq.data.report.id}/mark-spam`,
+      { isSpam: true, reason: 'Duplicate test report' },
+      gfitAdminToken
+    );
+    assert.strictEqual(markSpam.status, 200);
+    assert.strictEqual(markSpam.data.report.isSpam, true);
+
+    const rideFlag = await request(
+      port,
+      'POST',
+      `/api/rides/${rideCreate.data.ride.id}/flag-spam`,
+      {},
+      studentToken
+    );
+    assert.strictEqual(rideFlag.status, 200);
+    assert.strictEqual(rideFlag.data.ride.spamReports, 1);
+
+    const paperFlag = await request(
+      port,
+      'POST',
+      `/api/papers/${paperCreate.data.paper.id}/flag-spam`,
+      {},
+      studentToken
+    );
+    assert.strictEqual(paperFlag.status, 200);
+    assert.strictEqual(paperFlag.data.paper.spamReports, 1);
+
     console.log('All CampusGuard Backend API tests passed!');
   } finally {
     server.close();

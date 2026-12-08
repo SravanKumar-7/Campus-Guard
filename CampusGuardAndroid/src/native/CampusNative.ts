@@ -10,8 +10,45 @@ const NativeBridge = NativeModules.CampusNative as
       stopRingtone: () => void;
       copyToClipboard: (label: string, text: string) => Promise<boolean>;
       openSmsComposer: (phonesCsv: string, message: string) => Promise<boolean>;
+      getOtaInfo: () => Promise<{ otaVersionCode: number; binaryVersionCode: number }>;
+      confirmOtaHealthy: () => void;
+      downloadAndApplyOta: (bundleUrl: string, otaVersionCode: number, expectedSha256: string, apiKey: string) => Promise<boolean>;
+      restartApp: () => void;
     }
   | undefined;
+
+export async function getOtaInfo(): Promise<{ otaVersionCode: number; binaryVersionCode: number }> {
+  try {
+    if (Platform.OS === 'android' && NativeBridge?.getOtaInfo) {
+      return await NativeBridge.getOtaInfo();
+    }
+  } catch {}
+  return { otaVersionCode: 0, binaryVersionCode: 0 };
+}
+
+export function confirmOtaHealthy() {
+  try {
+    NativeBridge?.confirmOtaHealthy?.();
+  } catch {}
+}
+
+export async function downloadAndApplyOta(
+  bundleUrl: string,
+  otaVersionCode: number,
+  expectedSha256: string,
+  apiKey: string
+): Promise<boolean> {
+  if (!NativeBridge?.downloadAndApplyOta) {
+    throw new Error('Live update module requires the latest app build');
+  }
+  return await NativeBridge.downloadAndApplyOta(bundleUrl, otaVersionCode, expectedSha256, apiKey);
+}
+
+export function restartAppNative() {
+  try {
+    NativeBridge?.restartApp?.();
+  } catch {}
+}
 
 export async function requestLocationPermission(): Promise<boolean> {
   if (Platform.OS !== 'android') return true;

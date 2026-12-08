@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS, WING_COLORS } from '../../constants/theme';
 import {
@@ -12,7 +12,8 @@ import {
 import { CoordPane, Report, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
-import { AppButton, Avatar, Card, SectionLabel, Tag } from '../../components/UI';
+import { AppButton, Avatar, Card, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
+import { NotificationsModal } from '../../components/StudentChrome';
 
 export const CoordinatorDashboardScreen: React.FC = () => {
   const {
@@ -25,11 +26,17 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     acknowledgeReport,
     updateReportProgress,
     escalateReport,
+    markReportSpam,
     sendReportChat,
     resolveSos,
+    refreshBootstrap,
+    showToast,
   } = useApp();
 
   const insets = useSafeAreaInsets();
+  const kbHeight = useKeyboardHeight();
+  const [refreshing, setRefreshing] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const me: StaffMember =
     data.staff.find((s) => s.id === staffId) ||
     (data.user as StaffMember) || {
@@ -47,7 +54,8 @@ export const CoordinatorDashboardScreen: React.FC = () => {
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [anonDrafts, setAnonDrafts] = useState<Record<string, string>>({});
 
-  const mine = data.reports.filter((r) => r.to === me.id);
+  const mine = data.reports.filter((r) => (r.assignedIds?.includes(me.id) || r.to === me.id) && !r.isSpam);
+  const unreadNotifs = (data.notifications || []).filter((n) => n.unread).length;
   const open = mine
     .filter((r) => r.status !== 'Resolved')
     .sort(
@@ -88,6 +96,11 @@ export const CoordinatorDashboardScreen: React.FC = () => {
         <Text style={[styles.muted, { marginTop: 6 }]}>
           {r.id} · {data.wings[r.mod]?.n || r.mod} · {formatTime(r.time)}
         </Text>
+        {(r.assignedIds?.length || 0) > 1 ? (
+          <Text style={[styles.muted, { color: COLORS.primary, marginTop: 2 }]}>
+            Co-assigned team: {r.assignedIds!.map((id) => data.staff.find((s) => s.id === id)?.n || id).join(', ')}
+          </Text>
+        ) : null}
         <Text style={styles.caseBody}>{r.text}</Text>
 
         {r.photo ? (
@@ -204,6 +217,12 @@ export const CoordinatorDashboardScreen: React.FC = () => {
                   Escalated to Admin &amp; Security
                 </Text>
               )}
+              <AppButton
+                title="🚫 Mark Spam"
+                small
+                variant="ghost"
+                onPress={() => markReportSpam(r.id, true, 'Flagged as spam by Coordinator')}
+              />
             </View>
           </View>
         ) : null}
@@ -253,13 +272,22 @@ export const CoordinatorDashboardScreen: React.FC = () => {
 
   const activePaneLabel = navItems.find((i) => i.key === coordPane)?.label || 'Assigned Cases';
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    const ok = await refreshBootstrap();
+    setRefreshing(false);
+    showToast(ok ? 'Synced latest reports' : 'Offline — showing saved cases');
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
         contentContainerStyle={{
           padding: 14,
           paddingTop: Math.max(14, insets.top + 8),
-          paddingBottom: Math.max(32, insets.bottom + 20),
+          paddingBottom: Math.max(36, insets.bottom + 24) + kbHeight,
         }}
       >
         <View style={styles.topHeader}>
@@ -275,7 +303,17 @@ export const CoordinatorDashboardScreen: React.FC = () => {
               </Text>
             </View>
           </View>
-          <AppButton title="Log Out" small variant="ghost" onPress={logout} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity onPress={() => setNotifOpen(true)} style={styles.iconBtn} accessibilityLabel="Notifications">
+              <Text style={styles.iconBtnTxt}>🔔</Text>
+              {unreadNotifs > 0 ? (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeTxt}>{unreadNotifs > 9 ? '9+' : unreadNotifs}</Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+            <AppButton title="Log Out" small variant="ghost" onPress={logout} />
+          </View>
         </View>
 
         {coordPane === 'done' ? (
@@ -459,6 +497,8 @@ export const CoordinatorDashboardScreen: React.FC = () => {
           <TouchableOpacity style={{ flex: 1 }} onPress={() => setMenuOpen(false)} />
         </View>
       </Modal>
+
+      <NotificationsModal visible={notifOpen} onClose={() => setNotifOpen(false)} />
     </View>
   );
 };
@@ -657,6 +697,23 @@ const styles = StyleSheet.create({
   iconBtnTxt: {
     fontSize: 17,
     color: COLORS.ink,
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#ef4444',
+    borderRadius: 99,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeTxt: {
+    color: '#ffffff',
+    fontFamily: FONTS.sansBold,
+    fontSize: 10,
   },
   drawerBg: {
     flex: 1,

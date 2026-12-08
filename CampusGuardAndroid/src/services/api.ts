@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const TOKEN_KEY = 'campusguard.jwt';
 const BASE_URL_KEY = 'campusguard.api_url';
-export const DEFAULT_API_BASE_URL = 'http://10.0.2.2:4000/api';
+export const DEFAULT_API_BASE_URL = 'https://gxlhfghtlguqaqmscnxg.supabase.co/functions/v1/campusguard-api';
+export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_oRrwMy3PeaJzIwp8qF642g_332ThrOa';
 
 let cachedToken: string | null = null;
 let cachedBaseUrl: string = DEFAULT_API_BASE_URL;
@@ -13,7 +14,9 @@ export async function initApiConfig(): Promise<{ token: string | null; baseUrl: 
     AsyncStorage.getItem(BASE_URL_KEY),
   ]);
   cachedToken = token;
-  if (url) cachedBaseUrl = url;
+  if (url && url !== 'http://10.0.2.2:4000/api') {
+    cachedBaseUrl = url;
+  }
   return { token: cachedToken, baseUrl: cachedBaseUrl };
 }
 
@@ -55,11 +58,14 @@ export async function apiRequest<T>(
   options: { method?: string; body?: any; timeoutMs?: number } = {}
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 4000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs || 10000);
   try {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
+    if (cachedBaseUrl.includes('supabase.co')) {
+      headers.apikey = SUPABASE_PUBLISHABLE_KEY;
+    }
     if (cachedToken) {
       headers.Authorization = `Bearer ${cachedToken}`;
     }

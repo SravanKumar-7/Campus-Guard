@@ -14,7 +14,7 @@ import { RidePool, StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openWhatsApp } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
-import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
+import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
 
 export const RidePoolScreen: React.FC<{
   onOpenMenu: () => void;
@@ -27,9 +27,11 @@ export const RidePoolScreen: React.FC<{
     joinRidePool,
     leaveRidePool,
     deleteRidePool,
+    flagRideSpam,
   } = useApp();
   const user = data.user as StudentUser | null;
   const currentSid = user?.sid || '';
+  const kbHeight = useKeyboardHeight();
 
   const [modeFilter, setModeFilter] = useState<'All' | 'Car' | 'Bike'>('All');
   const [search, setSearch] = useState('');
@@ -106,10 +108,15 @@ export const RidePoolScreen: React.FC<{
               </Text>
             </View>
           </View>
-          <Tag
-            label={ride.seatsLeft > 0 ? `${ride.seatsLeft}/${ride.seatsTotal} left` : 'Full'}
-            tone={ride.seatsLeft > 0 ? 'Low' : 'Medium'}
-          />
+          <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+            {(ride.spamReports || 0) > 0 ? (
+              <Tag label={`🚩 ${ride.spamReports} Flag`} tone="High" />
+            ) : null}
+            <Tag
+              label={ride.seatsLeft > 0 ? `${ride.seatsLeft}/${ride.seatsTotal} left` : 'Full'}
+              tone={ride.seatsLeft > 0 ? 'Low' : 'Medium'}
+            />
+          </View>
         </View>
 
         <View style={styles.routeBox}>
@@ -173,7 +180,7 @@ export const RidePoolScreen: React.FC<{
             </>
           )}
 
-          {isDriver && (
+          {isDriver ? (
             <AppButton
               title="Cancel My Ride"
               small
@@ -181,6 +188,13 @@ export const RidePoolScreen: React.FC<{
               onPress={() => deleteRidePool(ride.id)}
               style={{ flex: 1 }}
             />
+          ) : (
+            <TouchableOpacity
+              style={[styles.contactChip, { borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
+              onPress={() => flagRideSpam(ride.id)}
+            >
+              <Text style={[styles.contactChipTxt, { color: '#b91c1c' }]}>🚩 Spam</Text>
+            </TouchableOpacity>
           )}
         </View>
         <Text style={styles.postedAgo}>Posted {formatTime(ride.createdAt)}</Text>
@@ -265,7 +279,7 @@ export const RidePoolScreen: React.FC<{
       </View>
 
       <Modal visible={showPostModal} transparent animationType="slide" onRequestClose={() => setShowPostModal(false)}>
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, { paddingBottom: kbHeight }]}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Drop Transportation Details</Text>

@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS students (
   photo TEXT,
   anon_default INTEGER DEFAULT 0,
   live_default INTEGER DEFAULT 0,
+  spam_strikes INTEGER DEFAULT 0,
   pin_hash TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
@@ -89,7 +90,10 @@ CREATE TABLE IF NOT EXISTS reports (
   mobile TEXT NOT NULL,
   photo TEXT,
   assigned_to TEXT,
+  assigned_ids_json TEXT DEFAULT '[]',
   man INTEGER DEFAULT 0,
+  is_spam INTEGER DEFAULT 0,
+  spam_reason TEXT,
   escalated INTEGER DEFAULT 0,
   p TEXT NOT NULL,
   tag TEXT NOT NULL,
@@ -132,7 +136,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   time INTEGER NOT NULL,
-  unread INTEGER DEFAULT 1
+  unread INTEGER DEFAULT 1,
+  target_role TEXT DEFAULT 'all',
+  target_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS announcements (
@@ -174,6 +180,7 @@ CREATE TABLE IF NOT EXISTS ride_pools (
   notes TEXT DEFAULT '',
   status TEXT DEFAULT 'Open',
   passengers_json TEXT DEFAULT '[]',
+  spam_reports INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -192,6 +199,7 @@ CREATE TABLE IF NOT EXISTS question_papers (
   summary_topics TEXT DEFAULT '',
   questions_json TEXT DEFAULT '[]',
   downloads INTEGER DEFAULT 0,
+  spam_reports INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -224,19 +232,27 @@ function ensureCollegeCodeColumns() {
   addCol('colleges', 'city', "TEXT DEFAULT ''");
   addCol('colleges', 'enabled', 'INTEGER DEFAULT 1');
   addCol('colleges', 'services_json', `'{"student":true,"coordinator":true,"admin":true}'`);
+  addCol('students', 'spam_strikes', 'INTEGER DEFAULT 0');
   addCol('staff', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('routing_rules', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('reports', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
+  addCol('reports', 'assigned_ids_json', "TEXT DEFAULT '[]'");
+  addCol('reports', 'is_spam', 'INTEGER DEFAULT 0');
+  addCol('reports', 'spam_reason', 'TEXT');
   addCol('reports', 'media_meta_json', 'TEXT');
   addCol('reports', 'cluster_count', 'INTEGER DEFAULT 1');
   addCol('reports', 'ai_verify_json', 'TEXT');
   addCol('reports', 'broadcast_status', "TEXT DEFAULT 'NONE'");
   addCol('sos_alerts', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('notifications', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
+  addCol('notifications', 'target_role', "TEXT DEFAULT 'all'");
+  addCol('notifications', 'target_id', 'TEXT');
   addCol('announcements', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('dispatch_notes', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('ride_pools', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
+  addCol('ride_pools', 'spam_reports', 'INTEGER DEFAULT 0');
   addCol('question_papers', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
+  addCol('question_papers', 'spam_reports', 'INTEGER DEFAULT 0');
   addCol('emergency_broadcasts', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
 }
 
@@ -264,15 +280,30 @@ function autoAssignUnassigned(createNotes = true, collegeCode = null) {
       r.staff_id,
     ])
   );
-  const updateStmt = db.prepare('UPDATE reports SET assigned_to = ? WHERE id = ?');
+  const updateStmt = db.prepare('UPDATE reports SET assigned_to = ?, assigned_ids_json = ? WHERE id = ?');
   const noteStmt = db.prepare('INSERT INTO dispatch_notes (college_code, id, to_staff, time, txt) VALUES (?, ?, ?, ?, ?)');
 
   for (const r of unassigned) {
     const col = r.college_code || 'GFIT';
-    const target = rulesMap.get(`${col}|${r.mod}|${r.type}`) || pickLeastBusyCoordinator(r.mod, col);
-    updateStmt.run(target, r.id);
-    if (createNotes && target !== 'none') {
-      noteStmt.run(col, r.id, target, Date.now(), `${aiSummary(r)} · Priority: ${r.p}`);
+    const ruleStaff = rulesMap.get(`${col}|${r.mod}|${r.type}`);
+    const team = db.prepare('SELECT * FROM staff WHERE m = ? AND college_code = ?').all(r.mod, col);
+    const openRows = db.prepare("SELECT assigned_to, COUNT(*) as c FROM reports WHERE status != 'Resolved' GROUP BY assigned_to").all();
+    const openMap = Object.fromEntries(openRows.map((x) => [x.assigned_to, x.c]));
+    team.sort((a, b) => (openMap[a.id] || 0) - (openMap[b.id] || 0));
+
+    const ids = [];
+    if (ruleStaff && ruleStaff !== 'none') ids.push(ruleStaff);
+    const desired = r.p === 'High' || r.escalated ? 2 : 1;
+    for (const c of team) {
+      if (ids.length >= desired) break;
+      if (!ids.includes(c.id)) ids.push(c.id);
+    }
+    const target = ids[0] || 'none';
+    updateStmt.run(target, JSON.stringify(ids), r.id);
+    if (createNotes && ids.length) {
+      for (const cid of ids) {
+        noteStmt.run(col, r.id, cid, Date.now(), `${aiSummary(r)} · Priority: ${r.p}`);
+      }
     }
   }
 }
@@ -338,18 +369,28 @@ function seedTwoIsolatedColleges() {
   db.prepare('INSERT INTO trusted_contacts (student_sid, name, ph, rel) VALUES (?, ?, ?, ?)').run('GF101', 'Parent (GFIT)', '9000000099', 'Parent');
   db.prepare('INSERT INTO trusted_contacts (student_sid, name, ph, rel) VALUES (?, ?, ?, ?)').run('HC101', 'Parent (HCE)', '8000000099', 'Parent');
 
-  // Separate Coordinator Rosters per college (temp password: 1234)
+  // Separate Coordinator Rosters per college (temp password: 1234) — 2 per wing
   const staffList = [
     ['GF-H1', 'GFIT', 'Capt. Rao', 'Chief Security Officer', 'green', '9111100001', 'GF-C1', sha256('k|GF-C1|1234'), 1],
+    ['GF-H2', 'GFIT', 'Ms. Priya Devi', 'Green Campus Coordinator', 'green', '9111100011', 'GF-C1B', sha256('k|GF-C1B|1234'), 1],
     ['GF-D1', 'GFIT', 'Dr. Prasad', 'Campus Discipline Head', 'drug', '9111100002', 'GF-C2', sha256('k|GF-C2|1234'), 0],
+    ['GF-D2', 'GFIT', 'Mr. Venkat Rao', 'Anti-Drug Cell Officer', 'drug', '9111100012', 'GF-C2B', sha256('k|GF-C2B|1234'), 0],
     ['GF-W1', 'GFIT', 'Prof. Meera', 'Women’s Cell Head', 'women', '9111100003', 'GF-C3', sha256('k|GF-C3|1234'), 0],
+    ['GF-W2', 'GFIT', 'Dr. Lakshmi Nair', 'Subhadra Shakti Coordinator', 'women', '9111100013', 'GF-C3B', sha256('k|GF-C3B|1234'), 0],
     ['GF-C1', 'GFIT', 'Dr. Anil', 'Student Counsellor', 'well', '9111100004', 'GF-C4', sha256('k|GF-C4|1234'), 0],
+    ['GF-C2', 'GFIT', 'Ms. Sneha Iyer', 'Wellbeing Coordinator', 'well', '9111100014', 'GF-C4B', sha256('k|GF-C4B|1234'), 0],
     ['GF-M1', 'GFIT', 'Dr. Rahul', 'Campus Doctor', 'medical', '9111100005', 'GF-C5', sha256('k|GF-C5|1234'), 0],
+    ['GF-M2', 'GFIT', 'Nurse Kavita', 'Medical Emergency Nurse', 'medical', '9111100015', 'GF-C5B', sha256('k|GF-C5B|1234'), 0],
     ['HC-H1', 'HCE', 'Inspector Kiran', 'Campus Security Lead', 'green', '8111100001', 'HC-C1', sha256('k|HC-C1|1234'), 1],
+    ['HC-H2', 'HCE', 'Mr. Ramesh Babu', 'Green Campus Officer', 'green', '8111100011', 'HC-C1B', sha256('k|HC-C1B|1234'), 1],
     ['HC-D1', 'HCE', 'Prof. Arvind', 'Chief Proctor', 'drug', '8111100002', 'HC-C2', sha256('k|HC-C2|1234'), 0],
+    ['HC-D2', 'HCE', 'Ms. Shalini Rao', 'Vigilance Coordinator', 'drug', '8111100012', 'HC-C2B', sha256('k|HC-C2B|1234'), 0],
     ['HC-W1', 'HCE', 'Ms. Kavya', 'Women’s Safety Officer', 'women', '8111100003', 'HC-C3', sha256('k|HC-C3|1234'), 0],
+    ['HC-W2', 'HCE', 'Prof. Anitha', 'Subhadra Shakti Officer', 'women', '8111100013', 'HC-C3B', sha256('k|HC-C3B|1234'), 0],
     ['HC-C1', 'HCE', 'Dr. Sneha', 'Wellbeing Counsellor', 'well', '8111100004', 'HC-C4', sha256('k|HC-C4|1234'), 0],
+    ['HC-C2', 'HCE', 'Mr. Vivek Joshi', 'Peer Support Lead', 'well', '8111100014', 'HC-C4B', sha256('k|HC-C4B|1234'), 0],
     ['HC-M1', 'HCE', 'Nurse Priya', 'Medical Officer', 'medical', '8111100005', 'HC-C5', sha256('k|HC-C5|1234'), 0],
+    ['HC-M2', 'HCE', 'Dr. Karthik', 'Emergency Physician', 'medical', '8111100015', 'HC-C5B', sha256('k|HC-C5B|1234'), 0],
   ];
   const insStaff = db.prepare(
     'INSERT INTO staff (id, college_code, n, r, m, ph, cid, pwh, sos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -361,18 +402,18 @@ function seedTwoIsolatedColleges() {
 
   // Minimal isolated sample reports per college
   const sampleReports = [
-    ['R1001', 'GFIT', 'green', 'Water leakage', 'Tap leaking continuously in Block C washroom', 'Block C', 'In review', now - 86400000, 0, 'Aarav Sharma', 'GF101', '9000000001', 'GF-H1', 0],
-    ['R1002', 'GFIT', 'women', 'Unsafe area', 'Street light out near Main Gate pathway', 'Main gate', 'Received', now - 43200000, 1, 'Diya Nair', 'GF102', '9000000002', 'GF-W1', 1],
-    ['R2001', 'HCE', 'green', 'Electricity overuse', 'Lab ACs left running overnight in Block C', 'Block C', 'In review', now - 72000000, 0, 'Rohan Verma', 'HC101', '8000000001', 'HC-H1', 0],
-    ['R2002', 'HCE', 'medical', 'Injury or accident', 'Minor sprain at North Campus Ground', 'Ground', 'Resolved', now - 36000000, 0, 'Meera Kulkarni', 'HC102', '8000000002', 'HC-M1', 0],
+    ['R1001', 'GFIT', 'green', 'Water leakage', 'Tap leaking continuously in Block C washroom', 'Block C', 'In review', now - 86400000, 0, 'Aarav Sharma', 'GF101', '9000000001', 'GF-H1', JSON.stringify(['GF-H1', 'GF-H2']), 0],
+    ['R1002', 'GFIT', 'women', 'Unsafe area', 'Street light out near Main Gate pathway', 'Main gate', 'Received', now - 43200000, 1, 'Diya Nair', 'GF102', '9000000002', 'GF-W1', JSON.stringify(['GF-W1', 'GF-W2']), 1],
+    ['R2001', 'HCE', 'green', 'Electricity overuse', 'Lab ACs left running overnight in Block C', 'Block C', 'In review', now - 72000000, 0, 'Rohan Verma', 'HC101', '8000000001', 'HC-H1', JSON.stringify(['HC-H1', 'HC-H2']), 0],
+    ['R2002', 'HCE', 'medical', 'Injury or accident', 'Minor sprain at North Campus Ground', 'Ground', 'Resolved', now - 36000000, 0, 'Meera Kulkarni', 'HC102', '8000000002', 'HC-M1', JSON.stringify(['HC-M1', 'HC-M2']), 0],
   ];
   const insRep = db.prepare(
-    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, assigned_to, man, escalated, p, tag, lang, log_json, chat_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?, ?, ?, '[]', '[]')`
+    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, assigned_to, assigned_ids_json, man, escalated, p, tag, lang, log_json, chat_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?, ?, '[]', '[]')`
   );
   for (const r of sampleReports) {
     const tr = triage(r[2], r[3], r[4]);
-    insRep.run(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], tr.p, tr.tag, tr.lang);
+    insRep.run(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], tr.p, tr.tag, tr.lang);
   }
 
   // Isolated Ride Pools per college
