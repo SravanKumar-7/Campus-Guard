@@ -97,6 +97,18 @@ router.post('/:id/join', authenticate, requireRole('student'), (req, res) => {
   return res.json({ ride: mapRidePool(updated) });
 });
 
+router.post('/:id/complete', authenticate, (req, res) => {
+  const collegeCode = req.auth.collegeCode || 'GFIT';
+  const row = db.prepare('SELECT * FROM ride_pools WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Ride not found' });
+  if (req.auth.role === 'student' && row.student_sid !== req.auth.sid) {
+    return res.status(403).json({ error: 'Only the ride host can mark this ride completed' });
+  }
+  db.prepare("UPDATE ride_pools SET status = 'Completed' WHERE id = ?").run(row.id);
+  const updated = db.prepare('SELECT * FROM ride_pools WHERE id = ?').get(row.id);
+  return res.json({ ride: mapRidePool(updated) });
+});
+
 router.post('/:id/flag-spam', authenticate, (req, res) => {
   const collegeCode = req.auth.collegeCode || 'GFIT';
   const row = db.prepare('SELECT * FROM ride_pools WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);

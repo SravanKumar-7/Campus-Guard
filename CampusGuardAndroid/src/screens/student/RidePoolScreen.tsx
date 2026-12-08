@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Modal,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -26,6 +27,7 @@ export const RidePoolScreen: React.FC<{
     createRidePool,
     joinRidePool,
     leaveRidePool,
+    completeRidePool,
     deleteRidePool,
     flagRideSpam,
   } = useApp();
@@ -34,6 +36,7 @@ export const RidePoolScreen: React.FC<{
   const kbHeight = useKeyboardHeight();
 
   const [modeFilter, setModeFilter] = useState<'All' | 'Car' | 'Bike'>('All');
+  const [statusFilter, setStatusFilter] = useState<'Open' | 'My Rides' | 'All' | 'Completed'>('Open');
   const [search, setSearch] = useState('');
   const [showPostModal, setShowPostModal] = useState(false);
 
@@ -52,6 +55,11 @@ export const RidePoolScreen: React.FC<{
     const q = search.trim().toLowerCase();
     return rides.filter((r) => {
       if (modeFilter !== 'All' && r.mode !== modeFilter) return false;
+      if (statusFilter === 'Open' && (r.status !== 'Open' || r.seatsLeft <= 0)) return false;
+      if (statusFilter === 'Completed' && r.status !== 'Completed') return false;
+      if (statusFilter === 'My Rides' && r.studentSid !== currentSid && !r.passengers.some((p) => p.sid === currentSid)) {
+        return false;
+      }
       if (!q) return true;
       return (
         r.fromLoc.toLowerCase().includes(q) ||
@@ -60,7 +68,16 @@ export const RidePoolScreen: React.FC<{
         r.vehicleInfo.toLowerCase().includes(q)
       );
     });
-  }, [rides, modeFilter, search]);
+  }, [rides, modeFilter, statusFilter, currentSid, search]);
+
+  const shareRideSafety = async (ride: RidePool) => {
+    try {
+      await Share.share({
+        title: `CampusGuard Carpool Safety Check`,
+        message: `CampusGuard Safe Ride:\nDriver: ${ride.driverName} (${ride.studentSid} · ${ride.driverMobile})\nVehicle: ${ride.mode} · ${ride.vehicleInfo}\nRoute: ${ride.fromLoc} → ${ride.toLoc}\nDeparture: ${ride.departureTime}`,
+      });
+    } catch {}
+  };
 
   const openSeatsCount = useMemo(
     () => rides.reduce((sum, r) => sum + (r.status === 'Open' ? r.seatsLeft : 0), 0),
@@ -104,7 +121,7 @@ export const RidePoolScreen: React.FC<{
                 {ride.driverName} {isDriver ? '(You)' : ''}
               </Text>
               <Text style={styles.rideMeta}>
-                {ride.mode === 'Car' ? '🚗 Carpool' : '🏍️ Bikepool'} · {ride.departureTime}
+                {ride.mode === 'Car' ? '🚗 Carpool' : '🏍️ Bikepool'} · {ride.departureTime} · ID {ride.studentSid}
               </Text>
             </View>
           </View>
@@ -113,8 +130,8 @@ export const RidePoolScreen: React.FC<{
               <Tag label={`🚩 ${ride.spamReports} Flag`} tone="High" />
             ) : null}
             <Tag
-              label={ride.seatsLeft > 0 ? `${ride.seatsLeft}/${ride.seatsTotal} left` : 'Full'}
-              tone={ride.seatsLeft > 0 ? 'Low' : 'Medium'}
+              label={ride.status === 'Completed' ? 'Completed' : ride.seatsLeft > 0 ? `${ride.seatsLeft}/${ride.seatsTotal} left` : 'Full'}
+              tone={ride.status === 'Completed' ? 'Resolved' : ride.seatsLeft > 0 ? 'Low' : 'Medium'}
             />
           </View>
         </View>
@@ -134,13 +151,27 @@ export const RidePoolScreen: React.FC<{
         {ride.notes ? <Text style={styles.notesTxt}>“{ride.notes}”</Text> : null}
 
         {ride.passengers.length > 0 ? (
-          <Text style={styles.passengersTxt}>
-            Co-riders: {ride.passengers.map((p) => p.name).join(', ')}
-          </Text>
+          <View style={{ gap: 4 }}>
+            <Text style={styles.passengersTxt}>
+              Co-riders: {ride.passengers.map((p) => p.name).join(', ')}
+            </Text>
+            {(isDriver || isJoined) && ride.passengers.map((p) => (
+              <View key={p.sid} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 2 }}>
+                <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 12, color: COLORS.muted }}>
+                  • {p.name} ({p.sid})
+                </Text>
+                {p.mobile ? (
+                  <TouchableOpacity onPress={() => dialNumber(p.mobile)}>
+                    <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12, color: COLORS.primary }}>📞 {p.mobile}</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))}
+          </View>
         ) : null}
 
-        <View style={styles.actionsRow}>
-          {!isDriver && (
+        <View style={[styles.actionsRow, { flexWrap: 'wrap' }]}>
+          {!isDriver && ride.status !== 'Completed' && (
             <>
               {isJoined ? (
                 <AppButton
@@ -180,14 +211,32 @@ export const RidePoolScreen: React.FC<{
             </>
           )}
 
+          {(isDriver || isJoined) ? (
+            <TouchableOpacity
+              style={[styles.contactChip, { backgroundColor: '#eef2ff', borderColor: '#c7d2fe' }]}
+              onPress={() => shareRideSafety(ride)}
+            >
+              <Text style={[styles.contactChipTxt, { color: COLORS.primary }]}>🛡️ Share Trip</Text>
+            </TouchableOpacity>
+          ) : null}
+
           {isDriver ? (
-            <AppButton
-              title="Cancel My Ride"
-              small
-              variant="red"
-              onPress={() => deleteRidePool(ride.id)}
-              style={{ flex: 1 }}
-            />
+            <>
+              {ride.status !== 'Completed' ? (
+                <AppButton
+                  title="✓ Complete"
+                  small
+                  variant="ok"
+                  onPress={() => completeRidePool(ride.id)}
+                />
+              ) : null}
+              <AppButton
+                title="Cancel"
+                small
+                variant="red"
+                onPress={() => deleteRidePool(ride.id)}
+              />
+            </>
           ) : (
             <TouchableOpacity
               style={[styles.contactChip, { borderColor: '#fecaca', backgroundColor: '#fef2f2' }]}
@@ -250,12 +299,31 @@ export const RidePoolScreen: React.FC<{
                 style={[styles.filterPill, active && styles.filterPillActive]}
               >
                 <Text style={[styles.filterTxt, active && styles.filterTxtActive]}>
-                  {tab === 'All' ? 'All Rides' : tab === 'Car' ? '🚗 Carpool' : '🏍️ Bikepool'}
+                  {tab === 'All' ? 'All Modes' : tab === 'Car' ? '🚗 Carpool' : '🏍️ Bikepool'}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+          {(['Open', 'My Rides', 'All', 'Completed'] as const).map((st) => {
+            const on = statusFilter === st;
+            return (
+              <TouchableOpacity
+                key={st}
+                onPress={() => setStatusFilter(st)}
+                style={[
+                  styles.filterPill,
+                  { flex: 0, paddingHorizontal: 12, paddingVertical: 6 },
+                  on && { backgroundColor: COLORS.inkDark, borderColor: COLORS.inkDark },
+                ]}
+              >
+                <Text style={[styles.filterTxt, { fontSize: 12 }, on && { color: '#ffffff' }]}>{st}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         <TextInput
           style={styles.searchInput}
@@ -305,6 +373,28 @@ export const RidePoolScreen: React.FC<{
                   </TouchableOpacity>
                 ))}
               </View>
+
+              <Text style={styles.fieldLbl}>Quick Route Presets</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[
+                    ['Metro Station', `${data.college.code} Main Gate`],
+                    [`${data.college.code} Main Gate`, 'City Center'],
+                    ['Hostel Zone', 'Main Campus Block'],
+                  ].map(([f, t], i) => (
+                    <TouchableOpacity
+                      key={i}
+                      onPress={() => {
+                        setFromLoc(f);
+                        setToLoc(t);
+                      }}
+                      style={{ borderWidth: 1, borderColor: COLORS.line, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#f8fafc' }}
+                    >
+                      <Text style={{ fontFamily: FONTS.sansMedium, fontSize: 11.5, color: COLORS.ink }}>{f} → {t}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
 
               <Text style={styles.fieldLbl}>Pickup / Starting Point *</Text>
               <TextInput

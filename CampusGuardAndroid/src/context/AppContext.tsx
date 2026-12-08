@@ -137,18 +137,25 @@ interface AppContextValue {
   }) => Promise<boolean>;
   joinRidePool: (id: string) => Promise<void>;
   leaveRidePool: (id: string) => Promise<void>;
+  completeRidePool: (id: string) => Promise<void>;
   deleteRidePool: (id: string) => Promise<void>;
-  // Previous Year Question Papers
+  // SmartLib Materials (Coordinators & Admins upload; Students view & download)
   uploadQuestionPaper: (payload: {
     subjectCode: string;
     subjectName: string;
     department: string;
     semester: string;
     examYear: string;
-    examType: string;
+    examType?: string;
+    docType: string;
+    fileName: string;
+    mimeType: string;
+    fileSize: number;
+    fileUrl?: string;
+    fileData?: string;
     summaryTopics: string;
-    questionsText: string;
   }) => Promise<boolean>;
+  deleteQuestionPaper: (id: string) => Promise<void>;
   downloadQuestionPaper: (id: string) => Promise<void>;
   // Emergency Broadcasts & Admin Verification
   activeEmergencyPopup: EmergencyBroadcast | null;
@@ -465,15 +472,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [applyingUpdate, availableUpdate, showToast]);
 
+  const silentSyncRef = useRef(false);
+
+  const syncBootstrapQuietly = useCallback(async () => {
+    if (!role || silentSyncRef.current) return;
+    silentSyncRef.current = true;
+    try {
+      const boot = await apiRequest<BootstrapPayload>('/bootstrap', { timeoutMs: 8000 });
+      setOnline(true);
+      setData(boot);
+      syncNotificationTray(boot, true);
+      await persistState(boot, role, staffId);
+    } catch {
+    } finally {
+      silentSyncRef.current = false;
+    }
+  }, [persistState, role, staffId, syncNotificationTray]);
+
   useEffect(() => {
     if (!ready) return;
     confirmOtaHealthy();
     checkAppUpdate(false);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') checkAppUpdate(false);
+      if (state === 'active') {
+        checkAppUpdate(false);
+        if (role) syncBootstrapQuietly();
+      }
     });
     return () => sub.remove();
-  }, [checkAppUpdate, ready]);
+  }, [checkAppUpdate, ready, role, syncBootstrapQuietly]);
+
+  useEffect(() => {
+    if (!ready || !role) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        syncBootstrapQuietly();
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [ready, role, syncBootstrapQuietly]);
 
   const refreshBootstrap = useCallback(async (): Promise<boolean> => {
     try {
@@ -955,7 +992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           emergencyBroadcast?: EmergencyBroadcast | null;
         }>('/reports', {
           method: 'POST',
-          body: payload,
+          body: { ...payload, anon: payload.mod === 'women' ? payload.anon : false },
         });
         applyUpdate((prev) => {
           const prevBroadcasts = prev.emergencyBroadcasts || [];
@@ -1003,6 +1040,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.assignedCoordinator) {
           showToast(`AI assigned ${res.report.id} to ${res.assignedCoordinator.n}`);
         }
+        syncBootstrapQuietly();
         return res.report;
       } catch (err: any) {
         if (!err.offline) {
@@ -1080,7 +1118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loc: location,
           status: 'Received',
           time: now,
-          anon: payload.anon,
+          anon: payload.mod === 'women' ? payload.anon : false,
           by: stu.name,
           sid: stu.sid,
           mobile: stu.mobile,
@@ -1313,6 +1351,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applyUpdate, data.user, showToast]
   );
 
+  const completeRidePool = useCallback(
+    async (id: string) => {
+      try {
+        const res = await apiRequest<{ ride: RidePool }>(`/rides/${id}/complete`, { method: 'POST' });
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => (r.id === id ? res.ride : r)),
+        }));
+      } catch {
+        applyUpdate((prev) => ({
+          ...prev,
+          ridePools: (prev.ridePools || []).map((r) => (r.id === id ? { ...r, status: 'Completed' } : r)),
+        }));
+      }
+      showToast('Ride marked as completed');
+    },
+    [applyUpdate, showToast]
+  );
+
   const deleteRidePool = useCallback(
     async (id: string) => {
       try {
@@ -1327,7 +1384,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applyUpdate, showToast]
   );
 
-  // Previous Year Question Papers
+  // SmartLib Materials (Coordinator & Admin upload; Student view & download)
   const uploadQuestionPaper = useCallback(
     async (payload: {
       subjectCode: string;
@@ -1335,15 +1392,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       department: string;
       semester: string;
       examYear: string;
-      examType: string;
+      examType?: string;
+      docType: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+      fileUrl?: string;
+      fileData?: string;
       summaryTopics: string;
-      questionsText: string;
     }) => {
-      if (!payload.subjectCode.trim() || !payload.subjectName.trim() || !payload.questionsText.trim()) {
-        showToast('Enter subject code, name, and questions');
+      if (!payload.subjectCode.trim() || !payload.subjectName.trim()) {
+        showToast('Enter subject code and subject name');
         return false;
       }
-      const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+      if (!payload.fileData && !payload.fileUrl) {
+        showToast('Please pick a document file or enter a file link');
+        return false;
+      }
+      if (role === 'student') {
+        showToast('Only Coordinators and Administration can upload materials');
+        return false;
+      }
+      const actorName = role === 'admin' ? 'Administration' : (data.user as any)?.n || 'Coordinator';
       try {
         const res = await apiRequest<{ paper: QuestionPaper }>('/papers', { method: 'POST', body: payload });
         applyUpdate((prev) => ({
@@ -1357,21 +1427,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const now = Date.now();
         const paper: QuestionPaper = {
-          id: `PYQ${now % 100000}`,
+          id: `SM${now % 100000}`,
           title: payload.subjectName.trim(),
           subjectCode: payload.subjectCode.trim().toUpperCase(),
           subjectName: payload.subjectName.trim(),
           department: payload.department.trim().toUpperCase(),
           semester: payload.semester.trim(),
-          examYear: payload.examYear.trim() || '2024',
-          examType: payload.examType.trim() || 'Semester End',
-          uploadedBy: stu.name,
-          uploaderSid: stu.sid,
+          examYear: payload.examYear.trim() || '2025',
+          examType: payload.examType?.trim() || payload.docType,
+          docType: payload.docType,
+          fileName: payload.fileName,
+          mimeType: payload.mimeType || 'application/pdf',
+          fileSize: payload.fileSize || 0,
+          fileUrl: payload.fileUrl || null,
+          fileData: payload.fileData || null,
+          uploadedBy: actorName,
+          uploaderSid: staffId || 'ADMIN',
           summaryTopics: payload.summaryTopics.trim(),
-          questions: payload.questionsText
-            .split('\n')
-            .map((x) => x.trim())
-            .filter(Boolean),
+          questions: [],
           downloads: 0,
           createdAt: now,
         };
@@ -1380,10 +1453,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           questionPapers: [paper, ...(prev.questionPapers || [])],
         }));
       }
-      showToast('Question paper uploaded to campus library!');
+      showToast('Document published to SmartLib!');
       return true;
     },
-    [applyUpdate, data.user, showToast]
+    [applyUpdate, data.user, role, showToast, staffId]
+  );
+
+  const deleteQuestionPaper = useCallback(
+    async (id: string) => {
+      try {
+        await apiRequest(`/papers/${id}`, { method: 'DELETE' });
+      } catch {}
+      applyUpdate((prev) => ({
+        ...prev,
+        questionPapers: (prev.questionPapers || []).filter((p) => p.id !== id),
+      }));
+      showToast('Material removed from SmartLib');
+    },
+    [applyUpdate, showToast]
   );
 
   const downloadQuestionPaper = useCallback(
@@ -2282,8 +2369,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createRidePool,
         joinRidePool,
         leaveRidePool,
+        completeRidePool,
         deleteRidePool,
         uploadQuestionPaper,
+        deleteQuestionPaper,
         downloadQuestionPaper,
         activeEmergencyPopup,
         dismissEmergencyPopup: (id: string) => setDismissedBroadcastIds((prev) => [...prev, id]),

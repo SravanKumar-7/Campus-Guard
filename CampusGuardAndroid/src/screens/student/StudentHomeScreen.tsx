@@ -186,9 +186,9 @@ export const StudentHomeScreen: React.FC<{
         >
           <Text style={{ fontSize: 20 }}>📚</Text>
           <View style={{ flex: 1 }}>
-            <Text style={styles.toolLabel}>Question Papers</Text>
+            <Text style={styles.toolLabel}>SmartLib</Text>
             <Text style={[styles.mutedText, { fontSize: 11 }]} numberOfLines={1}>
-              {(data.questionPapers || []).length} PYQ papers
+              {(data.questionPapers || []).length} Branch &amp; Sem docs
             </Text>
           </View>
         </TouchableOpacity>

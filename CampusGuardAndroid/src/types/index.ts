@@ -154,6 +154,12 @@ export interface QuestionPaper {
   semester: string;
   examYear: string;
   examType: string;
+  docType?: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSize?: number;
+  fileUrl?: string | null;
+  fileData?: string | null;
   uploadedBy: string;
   uploaderSid: string;
   summaryTopics: string;
@@ -232,12 +238,13 @@ export interface AdminChatMsg {
 
 export type StudentTab = 'home' | 'mine' | 'sos' | 'profile' | 'care';
 export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers';
-export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'me';
+export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'smartlib' | 'me';
 export type AdminPane =
   | 'overview'
   | 'campus'
   | 'reports'
   | 'team'
+  | 'smartlib'
   | 'ops'
   | 'insights'
   | 'alerts'

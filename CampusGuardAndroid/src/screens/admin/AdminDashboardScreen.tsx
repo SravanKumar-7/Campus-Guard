@@ -14,6 +14,7 @@ import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
 import { AppButton, Card, GradientBox, Tag, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
+import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
 import {
   AdminCampusStatsPanel,
   AdminOverviewPanel,
@@ -62,6 +63,7 @@ export const AdminDashboardScreen: React.FC = () => {
     { key: 'reports', icon: '📋', label: 'All Reports', badge: open.length },
     { key: 'team', icon: '👥', label: 'Teams & Rules' },
     { key: 'ops', icon: '🚨', label: 'Safety Ops', badge: actSos.length || undefined },
+    { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
     { key: 'insights', icon: '🤖', label: 'AI Insights' },
     { key: 'alerts', icon: '📲', label: 'WhatsApp Alerts', badge: data.notes.length },
     { key: 'comms', icon: '📢', label: 'Announcements' },
@@ -458,6 +460,7 @@ export const AdminDashboardScreen: React.FC = () => {
         {adminPane === 'reports' && <AdminReportsPanel />}
         {adminPane === 'team' && <AdminTeamPanel />}
         {adminPane === 'ops' && renderOps()}
+        {adminPane === 'smartlib' && <SmartLibManagerPanel />}
         {adminPane === 'insights' && renderInsights()}
         {adminPane === 'alerts' && renderWhatsApp()}
         {adminPane === 'comms' && renderComms()}

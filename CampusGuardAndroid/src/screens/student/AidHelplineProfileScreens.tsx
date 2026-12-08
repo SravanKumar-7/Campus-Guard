@@ -449,8 +449,8 @@ export const StudentProfileScreen: React.FC<{
           Privacy &amp; quick preferences
         </Text>
         <SwitchRow
-          title="Default anonymous reporting"
-          subtitle="Hide your name unless you choose to share"
+          title="Anonymous default (Subhadra Shakti)"
+          subtitle="Automatically hide your name on Subhadra Shakti reports"
           value={anonDefault}
           onValueChange={toggleAnonDefault}
         />

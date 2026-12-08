@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,7 @@ import { COLORS, FONTS } from '../constants/theme';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../constants/campusData';
 import { CollegeInfo } from '../types';
 import { useApp } from '../context/AppContext';
-import { apiRequest, getApiBaseUrl, setApiBaseUrl } from '../services/api';
+import { getApiBaseUrl, setApiBaseUrl } from '../services/api';
 import { AppButton, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../components/UI';
 
 const TEMP_CREDS: Record<
@@ -64,7 +63,7 @@ export const LandingAuthScreen: React.FC = () => {
   const [step, setStep] = useState<'land' | 'form'>('land');
   const [tab, setTab] = useState<'student' | 'coord' | 'college'>('student');
 
-  // College dropdown state (2 isolated colleges)
+  // College dropdown state (inside Login page only)
   const [collegePickerOpen, setCollegePickerOpen] = useState(false);
 
   // Student fields
@@ -113,19 +112,13 @@ export const LandingAuthScreen: React.FC = () => {
   };
 
   const openAuthTab = (target: 'student' | 'coord' | 'college') => {
-    if (!selectedCollege.enabled) {
-      showToast(`Login services are not enabled yet for ${selectedCollege.name}. Please choose an active campus.`);
-      setCollegePickerOpen(true);
-      return;
-    }
     setTab(target);
     setOtpSent(false);
-    setDebugOtpHint(null);
     setStep('form');
   };
 
   const renderCollegeDropdown = () => (
-    <View style={{ marginBottom: 10 }}>
+    <View style={{ marginBottom: 12 }}>
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={() => setCollegePickerOpen((v) => !v)}
@@ -562,7 +555,9 @@ export const LandingAuthScreen: React.FC = () => {
           <Text style={{ fontSize: 24 }}>🛡️</Text>
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: FONTS.sansBold, fontSize: 16, color: COLORS.ink }}>CampusGuard</Text>
-            <Tag label={selectedCollege.name} style={{ marginTop: 4 }} />
+            <Text style={{ fontFamily: FONTS.sans, fontSize: 11.5, color: COLORS.muted }}>
+              Official Safety, SmartLib &amp; Sustainability System
+            </Text>
           </View>
         </View>
         <TouchableOpacity onPress={() => setServerModal(true)} style={styles.gearBtn}>
@@ -570,18 +565,15 @@ export const LandingAuthScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* 2-College Selector Dropdown */}
-      {renderCollegeDropdown()}
-
       <GradientBox colors={['#0b1220', '#1e293b']} borderRadius={24} style={styles.hero}>
         <View style={styles.eyebrow}>
-          <Text style={styles.eyebrowTxt}>🏛️ {selectedCollege.name} · Official Safety & Sustainability System</Text>
+          <Text style={styles.eyebrowTxt}>🏛️ CampusGuard · Safety, SmartLib &amp; Green Campus</Text>
         </View>
         <Text style={styles.heroH1}>
           Every campus concern reported in 30 seconds, routed by AI, and resolved with accountability.
         </Text>
         <Text style={styles.heroSub}>
-          A unified platform for students, response coordinators, and administration at {selectedCollege.name} to handle safety, wellbeing, medical emergencies, and green campus upkeep.
+          A unified platform for students, response coordinators, and administration to handle safety, wellbeing, SmartLib materials, carpooling, and green campus upkeep.
         </Text>
 
         <View style={{ gap: 10, marginTop: 20 }}>
@@ -601,7 +593,7 @@ export const LandingAuthScreen: React.FC = () => {
             ['24/7 SOS', 'Live location & trusted alerts'],
             ['AI Triage', 'Automatic priority & workload split'],
             ['5 Wings', 'Security, Women’s Cell, Medical, Wellbeing, Green'],
-            ['Direct Call', 'Verified coordinator contact & WhatsApp'],
+            ['SmartLib', 'Branch & Sem PDFs, PQP & materials'],
           ].map(([b, s]) => (
             <View key={b} style={styles.metricCell}>
               <Text style={styles.metricB}>{b}</Text>
@@ -613,10 +605,10 @@ export const LandingAuthScreen: React.FC = () => {
 
       <SectionLabel text="How CampusGuard Works" />
       {[
-        ['1. Report in 30s', 'Choose a category, block, and issue. Attach a photo or toggle anonymous reporting anytime.'],
+        ['1. Report in 30s', 'Choose a category, block, and issue. Attach photos or report anonymously inside Subhadra Shakti.'],
         ['2. AI Priority Triage', 'AI evaluates urgency (High, Medium, Low) and detects English, Telugu, and Hindi keywords.'],
-        ['3. Balanced Routing', 'Cases route automatically to the least-busy coordinator in the relevant campus wing.'],
-        ['4. Track & Resolve', 'Coordinators receive structured WhatsApp alerts and send live updates back to the student.'],
+        ['3. Balanced Routing', 'Cases route automatically to assigned coordinators in the relevant campus wing.'],
+        ['4. Track & Resolve', 'Coordinators send live updates and push instant notifications straight back to the student.'],
       ].map(([title, desc], idx) => (
         <Card key={idx}>
           <View style={styles.stepNum}>
@@ -627,7 +619,7 @@ export const LandingAuthScreen: React.FC = () => {
         </Card>
       ))}
 
-      <SectionLabel text={`Active Response Wings at ${selectedCollege.name}`} />
+      <SectionLabel text="Active Response Wings" />
       {wings.map((m) => (
         <Card key={m.key} style={{ padding: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -669,36 +661,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  collegeChipCard: {
-    width: 176,
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: 14,
-    padding: 11,
-    backgroundColor: '#fafbff',
-  },
-  collegeChipCardOn: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  collegeChipCode: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.primary,
-  },
-  collegeChipName: {
-    fontFamily: FONTS.sansSemiBold,
-    fontSize: 12.5,
-    color: COLORS.ink,
-    marginTop: 4,
-    lineHeight: 16.5,
-  },
-  serviceStatusRow: {
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#eff1f9',
-  },
   selectedCollegeBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -708,7 +670,7 @@ const styles = StyleSheet.create({
     borderColor: '#dfe3f5',
     borderRadius: 14,
     padding: 12,
-    marginTop: 12,
+    marginTop: 10,
   },
   collegeItem: {
     borderWidth: 1,

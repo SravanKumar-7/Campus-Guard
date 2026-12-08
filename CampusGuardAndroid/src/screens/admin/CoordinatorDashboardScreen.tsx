@@ -14,6 +14,7 @@ import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
 import { AppButton, Avatar, Card, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
+import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
 
 export const CoordinatorDashboardScreen: React.FC = () => {
   const {
@@ -75,6 +76,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     { key: 'escalated', icon: '⚠️', label: 'Escalated Tasks', badge: escList.length },
     { key: 'done', icon: '✅', label: 'Resolved History', badge: done.length },
     ...(me.sos ? [{ key: 'alerts' as CoordPane, icon: '🚨', label: 'SOS Alerts', badge: actSos }] : []),
+    { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
     { key: 'me', icon: '🪪', label: 'Coordinator Profile' },
   ];
 
@@ -363,6 +365,8 @@ export const CoordinatorDashboardScreen: React.FC = () => {
               ))
             )}
           </Card>
+        ) : coordPane === 'smartlib' ? (
+          <SmartLibManagerPanel />
         ) : coordPane === 'me' ? (
           <Card>
             <Text style={styles.eb}>COORDINATOR PROFILE</Text>

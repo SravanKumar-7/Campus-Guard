@@ -14,8 +14,41 @@ const NativeBridge = NativeModules.CampusNative as
       confirmOtaHealthy: () => void;
       downloadAndApplyOta: (bundleUrl: string, otaVersionCode: number, expectedSha256: string, apiKey: string) => Promise<boolean>;
       restartApp: () => void;
+      pickDocument: () => Promise<{ name: string; mimeType: string; size: number; dataUrl: string } | null>;
+      renderPdfPage: (sourceDataOrUrl: string, pageIndex: number, apiKey: string) => Promise<{ pageCount: number; pageIndex: number; width: number; height: number; imageDataUrl: string }>;
+      saveDocumentToDownloads: (fileName: string, mimeType: string, sourceDataOrUrl: string, apiKey: string) => Promise<{ ok: boolean; fileName: string; folder: string }>;
     }
   | undefined;
+
+export async function pickSmartLibDocument(): Promise<{ name: string; mimeType: string; size: number; dataUrl: string } | null> {
+  if (!NativeBridge?.pickDocument) {
+    throw new Error('Document picker requires the latest CampusGuard APK');
+  }
+  return await NativeBridge.pickDocument();
+}
+
+export async function renderPdfPageNative(
+  sourceDataOrUrl: string,
+  pageIndex: number,
+  apiKey: string
+): Promise<{ pageCount: number; pageIndex: number; width: number; height: number; imageDataUrl: string }> {
+  if (!NativeBridge?.renderPdfPage) {
+    throw new Error('In-app PDF viewer requires the latest CampusGuard APK');
+  }
+  return await NativeBridge.renderPdfPage(sourceDataOrUrl, pageIndex, apiKey);
+}
+
+export async function saveDocumentToDownloadsNative(
+  fileName: string,
+  mimeType: string,
+  sourceDataOrUrl: string,
+  apiKey: string
+): Promise<{ ok: boolean; fileName: string; folder: string }> {
+  if (!NativeBridge?.saveDocumentToDownloads) {
+    throw new Error('Document downloader requires the latest CampusGuard APK');
+  }
+  return await NativeBridge.saveDocumentToDownloads(fileName, mimeType, sourceDataOrUrl, apiKey);
+}
 
 export async function getOtaInfo(): Promise<{ otaVersionCode: number; binaryVersionCode: number }> {
   try {

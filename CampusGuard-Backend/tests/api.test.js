@@ -219,7 +219,23 @@ async function run() {
     assert.strictEqual(rideCreate.status, 201);
     assert.strictEqual(rideCreate.data.ride.mode, 'Bike');
 
-    // 9. Previous Year Question Papers test
+    // 9. SmartLib access control (student blocked 403, coordinator/admin upload PDF allowed)
+    const studentPaperForbidden = await request(
+      port,
+      'POST',
+      '/api/papers',
+      {
+        subjectCode: 'CS701',
+        subjectName: 'Cloud Computing',
+        department: 'CSE',
+        semester: 'Sem 5',
+        fileData: 'data:application/pdf;base64,JVBERi0xLjQ=',
+      },
+      studentToken
+    );
+    assert.strictEqual(studentPaperForbidden.status, 403);
+
+    const gfitAdminToken = gfitAdmin.data.token;
     const paperCreate = await request(
       port,
       'POST',
@@ -228,12 +244,13 @@ async function run() {
         subjectCode: 'CS701',
         subjectName: 'Cloud Computing',
         department: 'CSE',
-        semester: '4-1 (Sem 7)',
-        examYear: '2024',
-        examType: 'Semester End',
-        questionsText: '1. Explain AWS EC2 vs Lambda.\n2. Discuss virtualization hypervisors.',
+        semester: 'Sem 5',
+        docType: 'Model Paper',
+        fileName: 'CS701_ModelPaper.pdf',
+        mimeType: 'application/pdf',
+        fileData: 'data:application/pdf;base64,JVBERi0xLjQK',
       },
-      studentToken
+      gfitAdminToken
     );
     assert.strictEqual(paperCreate.status, 201);
     const dl = await request(port, 'POST', `/api/papers/${paperCreate.data.paper.id}/download`, {}, studentToken);
@@ -290,7 +307,6 @@ async function run() {
     assert.strictEqual(secondCoord.status, 200);
     assert.strictEqual(secondCoord.data.bootstrap.staffId, 'GF-H2');
 
-    const gfitAdminToken = gfitAdmin.data.token;
     const multiAssign = await request(
       port,
       'PATCH',

@@ -1,26 +1,39 @@
 package edu.vits.campusguard
 
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.PackageInfoCompat
+import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -32,6 +45,95 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
     private var activeRingtone: Ringtone? = null
+    private var pendingDocPromise: Promise? = null
+    private val DOC_PICK_REQ = 44821
+
+    private val activityListener: ActivityEventListener = object : BaseActivityEventListener() {
+        override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode != DOC_PICK_REQ) return
+            val p = pendingDocPromise ?: return
+            pendingDocPromise = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                p.resolve(null)
+                return
+            }
+            val uri = data.data!!
+            Thread {
+                try {
+                    val cr = reactContext.contentResolver
+                    var name = "Document.pdf"
+                    var size = 0L
+                    cr.query(uri, null, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: name
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeIdx >= 0) size = cursor.getLong(sizeIdx)
+                        }
+                    }
+                    if (size > 7 * 1024 * 1024) {
+                        p.reject("FILE_TOO_LARGE", "Please choose a document smaller than 7 MB")
+                        return@Thread
+                    }
+                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    if (bytes.isEmpty()) {
+                        p.reject("FILE_EMPTY", "Selected file is empty")
+                        return@Thread
+                    }
+                    if (bytes.size > 7 * 1024 * 1024) {
+                        p.reject("FILE_TOO_LARGE", "Please choose a document smaller than 7 MB")
+                        return@Thread
+                    }
+                    val mime = cr.getType(uri) ?: guessMime(name)
+                    val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    val res = Arguments.createMap().apply {
+                        putString("name", name)
+                        putString("mimeType", mime)
+                        putInt("size", bytes.size)
+                        putString("dataUrl", "data:$mime;base64,$b64")
+                    }
+                    p.resolve(res)
+                } catch (e: Exception) {
+                    p.reject("PICK_DOC_ERR", e.message ?: "Failed to read file")
+                }
+            }.start()
+        }
+    }
+
+    init {
+        reactContext.addActivityEventListener(activityListener)
+    }
+
+    private fun guessMime(name: String): String {
+        val low = name.lowercase()
+        return when {
+            low.endsWith(".pdf") -> "application/pdf"
+            low.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            low.endsWith(".ppt") -> "application/vnd.ms-powerpoint"
+            low.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            low.endsWith(".doc") -> "application/msword"
+            low.endsWith(".png") -> "image/png"
+            low.endsWith(".jpg") || low.endsWith(".jpeg") -> "image/jpeg"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun resolveSourceBytes(sourceDataOrUrl: String, apiKey: String): ByteArray {
+        if (sourceDataOrUrl.startsWith("http://") || sourceDataOrUrl.startsWith("https://")) {
+            val conn = (URL(sourceDataOrUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 30000
+                if (apiKey.isNotBlank()) setRequestProperty("apikey", apiKey)
+            }
+            return try {
+                conn.inputStream.use { it.readBytes() }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        val b64 = if (sourceDataOrUrl.contains(",")) sourceDataOrUrl.substringAfter(",") else sourceDataOrUrl
+        return Base64.decode(b64, Base64.DEFAULT)
+    }
 
     override fun getName(): String = "CampusNative"
 
@@ -276,5 +378,117 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
             Process.killProcess(Process.myPid())
         } catch (_: Exception) {
         }
+    }
+
+    @ReactMethod
+    fun pickDocument(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("NO_ACTIVITY", "Screen not ready to open file picker")
+            return
+        }
+        pendingDocPromise = promise
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf(
+                        "application/pdf",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "image/*"
+                    )
+                )
+            }
+            activity.startActivityForResult(intent, DOC_PICK_REQ)
+        } catch (e: Exception) {
+            pendingDocPromise = null
+            promise.reject("PICK_ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun renderPdfPage(sourceDataOrUrl: String, pageIndex: Int, apiKey: String, promise: Promise) {
+        Thread {
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                val bytes = resolveSourceBytes(sourceDataOrUrl, apiKey)
+                val cachePdf = File(reactContext.cacheDir, "smartlib_preview.pdf")
+                FileOutputStream(cachePdf).use { it.write(bytes) }
+                pfd = ParcelFileDescriptor.open(cachePdf, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                val count = renderer.pageCount
+                if (count <= 0) {
+                    promise.reject("PDF_EMPTY", "PDF has no pages")
+                    return@Thread
+                }
+                val safeIdx = pageIndex.coerceIn(0, count - 1)
+                val page = renderer.openPage(safeIdx)
+                val scale = 2
+                val w = (page.width * scale).coerceAtLeast(600).coerceAtMost(1440)
+                val h = ((w.toDouble() / page.width.coerceAtLeast(1)) * page.height).toInt().coerceAtLeast(400)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                page.close()
+
+                val baos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, baos)
+                bmp.recycle()
+                val pngB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+                val map = Arguments.createMap().apply {
+                    putInt("pageCount", count)
+                    putInt("pageIndex", safeIdx)
+                    putInt("width", w)
+                    putInt("height", h)
+                    putString("imageDataUrl", "data:image/png;base64,$pngB64")
+                }
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("PDF_RENDER_ERR", e.message ?: "Unable to render PDF")
+            } finally {
+                try { renderer?.close() } catch (_: Exception) {}
+                try { pfd?.close() } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun saveDocumentToDownloads(fileName: String, mimeType: String, sourceDataOrUrl: String, apiKey: String, promise: Promise) {
+        Thread {
+            try {
+                val bytes = resolveSourceBytes(sourceDataOrUrl, apiKey)
+                val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val resolvedMime = mimeType.ifBlank { guessMime(safeName) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CampusGuard")
+                    }
+                    val uri = reactContext.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw Exception("Could not create Downloads entry")
+                    reactContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CampusGuard")
+                    dir.mkdirs()
+                    FileOutputStream(File(dir, safeName)).use { it.write(bytes) }
+                }
+                val map = Arguments.createMap().apply {
+                    putBoolean("ok", true)
+                    putString("fileName", safeName)
+                    putString("folder", "Downloads/CampusGuard")
+                }
+                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("DL_ERR", e.message ?: "Failed to save document")
+            }
+        }.start()
     }
 }

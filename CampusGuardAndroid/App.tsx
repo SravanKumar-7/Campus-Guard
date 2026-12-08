@@ -56,23 +56,19 @@ const RootShell: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [splashDone, setSplashDone] = useState(false);
-  const splashOpacity = useRef(new Animated.Value(1)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<any>(null);
   const scrollOffsetsRef = useRef<Record<string, number>>({});
   const prevRoleRef = useRef<string | null>(role);
 
   useEffect(() => {
     if (!ready) return;
-    const t = setTimeout(() => {
-      Animated.timing(splashOpacity, {
-        toValue: 0,
-        duration: 380,
-        useNativeDriver: true,
-      }).start(() => setSplashDone(true));
-    }, 800);
-    return () => clearTimeout(t);
-  }, [ready, splashOpacity]);
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [fadeAnim, ready]);
 
   useEffect(() => {
     if (prevRoleRef.current !== role) {
@@ -174,8 +170,12 @@ const RootShell: React.FC = () => {
     }
   };
 
+  if (!ready) {
+    return <View style={{ flex: 1, backgroundColor: '#211D58' }} />;
+  }
+
   return (
-    <View style={styles.root}>
+    <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
       <StatusBar barStyle="dark-content" />
 
       {!role ? (
@@ -309,19 +309,7 @@ const RootShell: React.FC = () => {
           </View>
         </View>
       </Modal>
-
-      {!splashDone ? (
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: splashOpacity, zIndex: 200 }]}>
-          <GradientBox colors={['#211d58', '#4f46e5', '#7c3aed']} style={styles.splash}>
-            <View style={styles.splashLogo}>
-              <Text style={{ fontSize: 44 }}>🛡️</Text>
-            </View>
-            <Text style={styles.splashTitle}>CampusGuard</Text>
-            <Text style={styles.splashSub}>{COLLEGE_NAME}</Text>
-          </GradientBox>
-        </Animated.View>
-      ) : null}
-    </View>
+    </Animated.View>
   );
 };
 

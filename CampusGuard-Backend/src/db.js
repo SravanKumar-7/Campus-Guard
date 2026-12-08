@@ -194,6 +194,12 @@ CREATE TABLE IF NOT EXISTS question_papers (
   semester TEXT NOT NULL,
   exam_year TEXT NOT NULL,
   exam_type TEXT NOT NULL,
+  doc_type TEXT DEFAULT 'PQP',
+  file_name TEXT DEFAULT '',
+  mime_type TEXT DEFAULT 'application/pdf',
+  file_size INTEGER DEFAULT 0,
+  file_url TEXT,
+  file_data TEXT,
   uploaded_by TEXT NOT NULL,
   uploader_sid TEXT NOT NULL,
   summary_topics TEXT DEFAULT '',
@@ -253,6 +259,12 @@ function ensureCollegeCodeColumns() {
   addCol('ride_pools', 'spam_reports', 'INTEGER DEFAULT 0');
   addCol('question_papers', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
   addCol('question_papers', 'spam_reports', 'INTEGER DEFAULT 0');
+  addCol('question_papers', 'doc_type', "TEXT DEFAULT 'PQP'");
+  addCol('question_papers', 'file_name', "TEXT DEFAULT ''");
+  addCol('question_papers', 'mime_type', "TEXT DEFAULT 'application/pdf'");
+  addCol('question_papers', 'file_size', 'INTEGER DEFAULT 0');
+  addCol('question_papers', 'file_url', 'TEXT');
+  addCol('question_papers', 'file_data', 'TEXT');
   addCol('emergency_broadcasts', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
 }
 

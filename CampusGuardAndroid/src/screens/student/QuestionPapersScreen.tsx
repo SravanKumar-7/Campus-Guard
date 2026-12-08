@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
+  Alert,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -10,13 +9,22 @@ import {
   View,
 } from 'react-native';
 import { COLORS, FONTS } from '../../constants/theme';
-import { QuestionPaper } from '../../types';
+import { QuestionPaper, StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { copyText } from '../../native/CampusNative';
+import { SUPABASE_PUBLISHABLE_KEY } from '../../services/api';
+import { saveDocumentToDownloadsNative } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
-import { AppButton, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
-
-const DEPTS = ['All', 'CSE', 'ECE', 'EEE', 'MECH', 'CIVIL', 'General'];
+import {
+  SMARTLIB_BRANCHES,
+  SMARTLIB_DOC_TYPES,
+  SMARTLIB_SEMESTERS,
+  SmartLibViewerModal,
+  formatFileSize,
+  getDocTypeStyle,
+  inferBranchFromDepartment,
+  inferSemesterFromYear,
+} from '../../components/SmartLibViewerModal';
+import { Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
 
 export const QuestionPapersScreen: React.FC<{
   onOpenMenu: () => void;
@@ -24,429 +32,402 @@ export const QuestionPapersScreen: React.FC<{
 }> = ({ onOpenMenu, onToggleNotif }) => {
   const {
     data,
-    setStudentScreen,
-    uploadQuestionPaper,
     downloadQuestionPaper,
     flagPaperSpam,
   } = useApp();
+  const user: StudentUser | null =
+    data.user && 'department' in data.user ? (data.user as StudentUser) : null;
 
-  const [deptFilter, setDeptFilter] = useState('All');
-  const kbHeight = useKeyboardHeight();
+  const defaultBranch = inferBranchFromDepartment(user?.department);
+  const defaultSem = inferSemesterFromYear(user?.year);
+
+  const [branchFilter, setBranchFilter] = useState<string>(defaultBranch);
+  const [semFilter, setSemFilter] = useState<string>(defaultSem);
+  const [typeFilter, setTypeFilter] = useState<string>('All');
+  const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState('');
-  const [selectedPaper, setSelectedPaper] = useState<QuestionPaper | null>(null);
-  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [selectedDoc, setSelectedDoc] = useState<QuestionPaper | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const [subjectCode, setSubjectCode] = useState('');
-  const [subjectName, setSubjectName] = useState('');
-  const [department, setDepartment] = useState('CSE');
-  const [semester, setSemester] = useState('Sem 5');
-  const [examYear, setExamYear] = useState('2025');
-  const [examType, setExamType] = useState('End-Sem');
-  const [summaryTopics, setSummaryTopics] = useState('');
-  const [questionsText, setQuestionsText] = useState('');
-  const [uploading, setUploading] = useState(false);
+  useEffect(() => {
+    setBranchFilter(inferBranchFromDepartment(user?.department));
+    setSemFilter(inferSemesterFromYear(user?.year));
+  }, [user?.department, user?.year]);
 
-  const papers = data.questionPapers || [];
+  const docs = data.questionPapers || [];
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return papers.filter((p) => {
-      if (deptFilter !== 'All' && p.department.toUpperCase() !== deptFilter) return false;
+    return docs.filter((doc) => {
+      if (branchFilter !== 'All' && doc.department.toUpperCase() !== branchFilter.toUpperCase()) {
+        return false;
+      }
+      if (semFilter !== 'All' && doc.semester.toLowerCase() !== semFilter.toLowerCase()) {
+        return false;
+      }
+      if (typeFilter !== 'All' && (doc.docType || 'Material PDF') !== typeFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
-        p.title.toLowerCase().includes(q) ||
-        p.subjectCode.toLowerCase().includes(q) ||
-        p.subjectName.toLowerCase().includes(q) ||
-        p.summaryTopics.toLowerCase().includes(q)
+        doc.title.toLowerCase().includes(q) ||
+        doc.subjectCode.toLowerCase().includes(q) ||
+        doc.subjectName.toLowerCase().includes(q) ||
+        (doc.fileName || '').toLowerCase().includes(q) ||
+        doc.summaryTopics.toLowerCase().includes(q)
       );
     });
-  }, [papers, deptFilter, search]);
+  }, [docs, branchFilter, semFilter, typeFilter, search]);
 
-  const openPaper = (paper: QuestionPaper) => {
-    setSelectedPaper(paper);
-    downloadQuestionPaper(paper.id);
-  };
+  const myBranchCount = useMemo(
+    () =>
+      docs.filter(
+        (d) =>
+          (defaultBranch === 'All' || d.department.toUpperCase() === defaultBranch.toUpperCase()) &&
+          (defaultSem === 'All' || d.semester.toLowerCase() === defaultSem.toLowerCase())
+      ).length,
+    [docs, defaultBranch, defaultSem]
+  );
 
-  const handleSharePaper = async (paper: QuestionPaper) => {
-    const body = `${paper.title} (${paper.department} · ${paper.semester} · ${paper.examYear})\nKey Topics: ${paper.summaryTopics}\n\n${paper.questions
-      .map((q, idx) => `${idx + 1}. ${q}`)
-      .join('\n')}`;
-    try {
-      await Share.share({ message: body, title: paper.title });
-    } catch {
-      copyText(paper.subjectCode, body);
+  const handleQuickDownload = async (doc: QuestionPaper) => {
+    const source = doc.fileData || doc.fileUrl;
+    if (!source) {
+      setSelectedDoc(doc);
+      return;
     }
-  };
-
-  const handleUpload = async () => {
-    if (!subjectCode.trim() || !subjectName.trim() || !questionsText.trim()) return;
-    setUploading(true);
-    const ok = await uploadQuestionPaper({
-      subjectCode: subjectCode.trim().toUpperCase(),
-      subjectName: subjectName.trim(),
-      department: department.trim() || 'CSE',
-      semester: semester.trim() || 'Sem 5',
-      examYear: examYear.trim() || '2025',
-      examType: examType.trim() || 'End-Sem',
-      summaryTopics: summaryTopics.trim() || 'Core syllabus units & numericals',
-      questionsText: questionsText.trim(),
-    });
-    setUploading(false);
-    if (ok) {
-      setShowUploadModal(false);
-      setSubjectCode('');
-      setSubjectName('');
-      setSummaryTopics('');
-      setQuestionsText('');
+    setDownloadingId(doc.id);
+    try {
+      const name = doc.fileName || `${doc.subjectCode || 'SmartLib'}.pdf`;
+      const res = await saveDocumentToDownloadsNative(
+        name,
+        doc.mimeType || 'application/pdf',
+        source,
+        SUPABASE_PUBLISHABLE_KEY
+      );
+      await downloadQuestionPaper(doc.id);
+      Alert.alert('Saved to Phone', `${res.fileName} downloaded to ${res.folder}.`);
+    } catch (e) {
+      Alert.alert('Download failed', e instanceof Error ? e.message : 'Unable to save document.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
   return (
-    <View>
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <StudentHeader
-        title="Previous Question Papers"
-        subtitle="Academic Archive · Semester Exam Prep"
+        title="SmartLib"
+        subtitle="Branch & Sem Materials"
         onOpenMenu={onOpenMenu}
         onToggleNotif={onToggleNotif}
       />
-      <View style={styles.scroll}>
-        <GradientBox colors={[COLORS.heroDark, COLORS.heroMid]} borderRadius={20} style={styles.heroCard}>
-          <View style={styles.heroRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>PYQ Exam Bank</Text>
-              <Text style={styles.heroSub}>
-                Access verified previous-year semester & mid-term papers, or contribute yours for juniors.
-              </Text>
-            </View>
-            <Text style={styles.heroEmoji}>📚</Text>
+
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <GradientBox colors={['#1e1b4b', '#312e81', '#0f766e']} borderRadius={22} style={styles.hero}>
+          <View style={styles.heroBadge}>
+            <Text style={styles.heroBadgeTxt}>📚 SMARTLIB · NO-SEARCH HUB</Text>
           </View>
-          <View style={styles.heroBottom}>
-            <View style={styles.countBadge}>
-              <Text style={styles.countBadgeTxt}>{papers.length} Papers Ready</Text>
+          <Text style={styles.heroTitle}>Your Branch &amp; Semester Library</Text>
+          <Text style={styles.heroSub}>
+            Auto-matched to {user?.department || 'your branch'} ({user?.year || 'your year'}). Open PDFs right inside the app or save materials offline.
+          </Text>
+          <View style={styles.heroStatsRow}>
+            <View style={styles.statPill}>
+              <Text style={styles.statTxt}>{myBranchCount} For Your Sem</Text>
+            </View>
+            <View style={styles.statPill}>
+              <Text style={styles.statTxt}>{docs.length} Total Files</Text>
             </View>
             <TouchableOpacity
-              style={styles.uploadHeroBtn}
-              onPress={() => setShowUploadModal(true)}
-              activeOpacity={0.85}
+              onPress={() => setShowSearch((prev) => !prev)}
+              style={[styles.statPill, { backgroundColor: 'rgba(255,255,255,0.22)' }]}
             >
-              <Text style={styles.uploadHeroBtnTxt}>+ Upload Paper</Text>
+              <Text style={styles.statTxt}>{showSearch ? 'Hide Search' : '🔍 Optional Filter'}</Text>
             </TouchableOpacity>
           </View>
         </GradientBox>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.deptRow}>
-          {DEPTS.map((d) => {
-            const active = deptFilter === d;
+        {showSearch ? (
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Filter by subject code or file name..."
+            placeholderTextColor={COLORS.muted}
+            style={styles.searchBox}
+          />
+        ) : null}
+
+        <View style={styles.filterHeaderRow}>
+          <Text style={styles.filterLabel}>Branch</Text>
+          {branchFilter !== 'All' || semFilter !== 'All' || typeFilter !== 'All' ? (
+            <TouchableOpacity
+              onPress={() => {
+                setBranchFilter('All');
+                setSemFilter('All');
+                setTypeFilter('All');
+                setSearch('');
+              }}
+            >
+              <Text style={styles.resetLink}>Show All ({docs.length})</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              onPress={() => {
+                setBranchFilter(defaultBranch);
+                setSemFilter(defaultSem);
+              }}
+            >
+              <Text style={styles.resetLink}>Reset to My Sem</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          {SMARTLIB_BRANCHES.map((b) => {
+            const active = branchFilter === b;
             return (
               <TouchableOpacity
-                key={d}
-                onPress={() => setDeptFilter(d)}
-                style={[styles.deptChip, active && styles.deptChipActive]}
+                key={b}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setBranchFilter(b)}
               >
-                <Text style={[styles.deptChipTxt, active && styles.deptChipTxtActive]}>{d}</Text>
+                <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{b}</Text>
               </TouchableOpacity>
             );
           })}
         </ScrollView>
 
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search subject code, topic, or title (e.g. CS501, DBMS)..."
-          placeholderTextColor={COLORS.muted}
-          value={search}
-          onChangeText={setSearch}
-        />
+        <Text style={styles.filterLabel}>Semester</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          {SMARTLIB_SEMESTERS.map((s) => {
+            const active = semFilter === s;
+            return (
+              <TouchableOpacity
+                key={s}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setSemFilter(s)}
+              >
+                <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{s}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
-        <SectionLabel text={`Question Papers (${filtered.length})`} />
+        <Text style={styles.filterLabel}>Material Type</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          {SMARTLIB_DOC_TYPES.map((t) => {
+            const active = typeFilter === t;
+            return (
+              <TouchableOpacity
+                key={t}
+                style={[styles.chip, active && styles.chipActiveAlt]}
+                onPress={() => setTypeFilter(t)}
+              >
+                <Text style={[styles.chipTxt, active && styles.chipTxtActive]}>{t}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <SectionLabel text={`${filtered.length} Available Documents`} />
 
         {filtered.length === 0 ? (
-          <Card>
-            <Text style={styles.emptyTxt}>
-              No papers matched your filter. Try selecting “All” or upload a paper!
+          <Card style={{ alignItems: 'center', paddingVertical: 28 }}>
+            <Text style={{ fontSize: 32, marginBottom: 8 }}>📂</Text>
+            <Text style={styles.emptyTitle}>No documents match {branchFilter} · {semFilter}</Text>
+            <Text style={styles.emptySub}>
+              Tap another Semester chip above or "Show All" to browse materials across branches. Only coordinators &amp; admins upload official materials.
             </Text>
           </Card>
         ) : (
-          filtered.map((paper) => (
-            <Card key={paper.id} style={styles.paperCard}>
-              <View style={styles.paperTop}>
-                <Tag label={`${paper.department} · ${paper.semester}`} />
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {(paper.spamReports || 0) > 0 ? (
-                    <Tag label={`🚩 ${paper.spamReports} Flag`} tone="High" />
-                  ) : null}
-                  <Tag label={`${paper.examType} ${paper.examYear}`} tone="Resolved" />
+          filtered.map((doc) => {
+            const badge = getDocTypeStyle(doc.docType);
+            const busy = downloadingId === doc.id;
+            return (
+              <Card key={doc.id} style={styles.docCard}>
+                <View style={styles.cardTop}>
+                  <View style={[styles.typeBadge, { backgroundColor: badge.bg }]}>
+                    <Text style={[styles.typeBadgeTxt, { color: badge.color }]}>
+                      {badge.icon} {badge.label}
+                    </Text>
+                  </View>
+                  <Tag label={`${doc.department} · ${doc.semester}`} />
+                  <Tag label={doc.examYear} />
                 </View>
-              </View>
-              <Text style={styles.paperTitle}>{paper.title}</Text>
-              <Text style={styles.paperTopics} numberOfLines={2}>
-                Topics: {paper.summaryTopics}
-              </Text>
-              <View style={styles.paperMetaRow}>
-                <Text style={styles.paperMetaTxt}>
-                  By {paper.uploadedBy} · ⬇ {paper.downloads} views · {paper.questions.length} Qs
+
+                <Text style={styles.docTitle}>{doc.title}</Text>
+                <Text style={styles.docMeta}>
+                  {doc.subjectCode} · {doc.subjectName} · {formatFileSize(doc.fileSize)}
                 </Text>
-              </View>
-              <View style={styles.paperBtnRow}>
-                <AppButton
-                  title="Open Paper"
-                  small
-                  onPress={() => openPaper(paper)}
-                  style={{ flex: 1 }}
-                />
-                <AppButton
-                  title="Share"
-                  small
-                  variant="ghost"
-                  onPress={() => handleSharePaper(paper)}
-                />
-                <AppButton
-                  title="🚩 Spam"
-                  small
-                  variant="ghost"
-                  onPress={() => flagPaperSpam(paper.id)}
-                />
-              </View>
-            </Card>
-          ))
+
+                {doc.fileName ? (
+                  <View style={styles.fileRow}>
+                    <Text style={styles.fileNameTxt} numberOfLines={1}>
+                      📎 {doc.fileName}
+                    </Text>
+                    <Text style={styles.dlCountTxt}>⬇ {doc.downloads}</Text>
+                  </View>
+                ) : null}
+
+                {doc.summaryTopics ? (
+                  <Text style={styles.topicsTxt} numberOfLines={2}>
+                    Covers: {doc.summaryTopics}
+                  </Text>
+                ) : null}
+
+                <View style={styles.cardActions}>
+                  <TouchableOpacity
+                    style={styles.viewBtn}
+                    onPress={() => setSelectedDoc(doc)}
+                  >
+                    <Text style={styles.viewBtnTxt}>👁 View in App</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.dlBtn, busy && { opacity: 0.6 }]}
+                    disabled={busy}
+                    onPress={() => handleQuickDownload(doc)}
+                  >
+                    <Text style={styles.dlBtnTxt}>{busy ? 'Saving...' : '⬇ Download'}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.uploaderNote}>
+                  Verified by {doc.uploadedBy} ({doc.uploaderSid})
+                </Text>
+              </Card>
+            );
+          })
         )}
-      </View>
+      </ScrollView>
 
-      {/* Full Question Paper Reader Modal */}
-      <Modal
-        visible={Boolean(selectedPaper)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedPaper(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle} numberOfLines={2}>
-                  {selectedPaper?.title}
-                </Text>
-                <Text style={styles.readerSub}>
-                  {selectedPaper?.department} · {selectedPaper?.semester} · {selectedPaper?.examType}{' '}
-                  {selectedPaper?.examYear}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => setSelectedPaper(null)}>
-                <Text style={styles.closeTxt}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 420 }}>
-              <View style={styles.topicBanner}>
-                <Text style={styles.topicBannerLbl}>Syllabus Coverage</Text>
-                <Text style={styles.topicBannerVal}>{selectedPaper?.summaryTopics}</Text>
-              </View>
-              {(selectedPaper?.questions || []).map((q, idx) => (
-                <View key={idx} style={styles.qRow}>
-                  <Text style={styles.qNum}>Q{idx + 1}.</Text>
-                  <Text style={styles.qText}>{q}</Text>
-                </View>
-              ))}
-            </ScrollView>
-            <View style={styles.readerActions}>
-              <AppButton
-                title="Copy / Share Paper"
-                small
-                onPress={() => {
-                  if (selectedPaper) handleSharePaper(selectedPaper);
-                }}
-                style={{ flex: 1 }}
-              />
-              <AppButton
-                title="Close"
-                small
-                variant="ghost"
-                onPress={() => setSelectedPaper(null)}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Upload Question Paper Modal */}
-      <Modal
-        visible={showUploadModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowUploadModal(false)}
-      >
-        <View style={[styles.modalBackdrop, { paddingBottom: kbHeight }]}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Contribute Question Paper</Text>
-              <TouchableOpacity onPress={() => setShowUploadModal(false)}>
-                <Text style={styles.closeTxt}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <View style={styles.twoColRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLbl}>Subject Code *</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="CS501"
-                    placeholderTextColor={COLORS.muted}
-                    value={subjectCode}
-                    onChangeText={setSubjectCode}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLbl}>Department</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="CSE"
-                    placeholderTextColor={COLORS.muted}
-                    value={department}
-                    onChangeText={setDepartment}
-                  />
-                </View>
-              </View>
-
-              <Text style={styles.fieldLbl}>Subject Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Operating Systems"
-                placeholderTextColor={COLORS.muted}
-                value={subjectName}
-                onChangeText={setSubjectName}
-              />
-
-              <View style={styles.twoColRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLbl}>Semester</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={semester}
-                    onChangeText={setSemester}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLbl}>Year</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={examYear}
-                    onChangeText={setExamYear}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLbl}>Exam Type</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={examType}
-                    onChangeText={setExamType}
-                  />
-                </View>
-              </View>
-
-              <Text style={styles.fieldLbl}>Key Units / Topics</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Deadlocks, Paging, Virtual Memory..."
-                placeholderTextColor={COLORS.muted}
-                value={summaryTopics}
-                onChangeText={setSummaryTopics}
-              />
-
-              <Text style={styles.fieldLbl}>Questions (one per line) *</Text>
-              <TextInput
-                style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
-                multiline
-                placeholder={"Compare paging vs segmentation with hardware diagram.\nExplain Banker's algorithm with an example."}
-                placeholderTextColor={COLORS.muted}
-                value={questionsText}
-                onChangeText={setQuestionsText}
-              />
-
-              <AppButton
-                title={uploading ? 'Uploading...' : 'Publish to PYQ Bank'}
-                disabled={uploading || !subjectCode.trim() || !subjectName.trim() || !questionsText.trim()}
-                onPress={handleUpload}
-              />
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      <SmartLibViewerModal
+        paper={selectedDoc}
+        visible={Boolean(selectedDoc)}
+        onClose={() => setSelectedDoc(null)}
+        onDownloaded={(id) => {
+          downloadQuestionPaper(id);
+        }}
+        onFlagSpam={(id) => flagPaperSpam(id)}
+        allowFlag
+      />
     </View>
   );
 };
 
+export const SmartLibScreen = QuestionPapersScreen;
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  scroll: { padding: 14, gap: 12 },
-  heroCard: { padding: 16 },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  heroTitle: { color: '#ffffff', fontFamily: FONTS.display, fontSize: 19 },
-  heroSub: { color: 'rgba(255,255,255,0.88)', fontFamily: FONTS.sans, fontSize: 12.5, marginTop: 4, lineHeight: 18 },
-  heroEmoji: { fontSize: 38 },
-  heroBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
-  countBadge: { backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  countBadgeTxt: { color: '#ffffff', fontFamily: FONTS.sansBold, fontSize: 12.5 },
-  uploadHeroBtn: { backgroundColor: '#ffffff', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 },
-  uploadHeroBtnTxt: { color: COLORS.primary, fontFamily: FONTS.sansBold, fontSize: 13 },
-  deptRow: { gap: 8, paddingVertical: 2 },
-  deptChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: COLORS.line,
+  scroll: { padding: 16, paddingBottom: 34 },
+  hero: { padding: 18, marginBottom: 14 },
+  heroBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    marginBottom: 8,
   },
-  deptChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  deptChipTxt: { fontFamily: FONTS.sansSemiBold, fontSize: 12.5, color: COLORS.ink },
-  deptChipTxtActive: { color: '#ffffff' },
-  searchInput: {
+  heroBadgeTxt: { color: '#ffffff', fontFamily: FONTS.sansBold, fontSize: 10.5, letterSpacing: 0.6 },
+  heroTitle: { color: '#ffffff', fontFamily: FONTS.sansBold, fontSize: 21 },
+  heroSub: { color: 'rgba(255,255,255,0.88)', fontFamily: FONTS.sans, fontSize: 12.5, lineHeight: 18, marginTop: 4 },
+  heroStatsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  statPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  statTxt: { color: '#ffffff', fontFamily: FONTS.sansSemiBold, fontSize: 11.5 },
+  searchBox: {
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#dfe4f2',
     backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontFamily: FONTS.sans,
-    fontSize: 13.5,
+    fontSize: 14,
     color: COLORS.ink,
+    marginBottom: 10,
   },
-  paperCard: { gap: 7 },
-  paperTop: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  paperTitle: { fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink },
-  paperTopics: { fontFamily: FONTS.sans, fontSize: 12.5, color: COLORS.muted, lineHeight: 18 },
-  paperMetaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  paperMetaTxt: { fontFamily: FONTS.sansMedium, fontSize: 11.5, color: COLORS.mutedAlt },
-  paperBtnRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  emptyTxt: { fontFamily: FONTS.sans, fontSize: 13.5, color: COLORS.muted, textAlign: 'center', paddingVertical: 14 },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
-  modalSheet: {
-    backgroundColor: '#ffffff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 18,
-    maxHeight: '88%',
+  filterHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
   },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 },
-  modalTitle: { fontFamily: FONTS.display, fontSize: 17.5, color: COLORS.ink },
-  readerSub: { fontFamily: FONTS.sansMedium, fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  closeTxt: { fontSize: 20, color: COLORS.muted, padding: 4 },
-  topicBanner: { backgroundColor: COLORS.bgSoft, borderRadius: 12, padding: 10, marginBottom: 10 },
-  topicBannerLbl: { fontFamily: FONTS.sansBold, fontSize: 11.5, color: COLORS.primary, textTransform: 'uppercase' },
-  topicBannerVal: { fontFamily: FONTS.sansMedium, fontSize: 12.5, color: COLORS.ink, marginTop: 2 },
-  qRow: { flexDirection: 'row', gap: 8, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  qNum: { fontFamily: FONTS.sansBold, fontSize: 13, color: COLORS.primary, width: 28 },
-  qText: { fontFamily: FONTS.sans, fontSize: 13.5, color: COLORS.inkDark, flex: 1, lineHeight: 20 },
-  readerActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  fieldLbl: { fontFamily: FONTS.sansSemiBold, fontSize: 12.5, color: COLORS.ink, marginBottom: 5, marginTop: 8 },
-  input: {
-    borderWidth: 1,
-    borderColor: COLORS.line,
-    borderRadius: 12,
+  filterLabel: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11.5,
+    color: COLORS.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    marginTop: 4,
+  },
+  resetLink: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12,
+    color: COLORS.primary,
+  },
+  chipsRow: { flexDirection: 'row', gap: 8, paddingBottom: 8 },
+  chip: {
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontFamily: FONTS.sans,
-    fontSize: 13.5,
-    color: COLORS.ink,
-    backgroundColor: '#f8fafc',
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#dfe4f2',
+    backgroundColor: '#ffffff',
   },
-  twoColRow: { flexDirection: 'row', gap: 8 },
+  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  chipActiveAlt: { backgroundColor: '#0f766e', borderColor: '#0f766e' },
+  chipTxt: { fontFamily: FONTS.sansSemiBold, fontSize: 12, color: COLORS.inkDark },
+  chipTxtActive: { color: '#ffffff' },
+  emptyTitle: { fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink, textAlign: 'center' },
+  emptySub: { fontFamily: FONTS.sans, fontSize: 12.5, color: COLORS.muted, textAlign: 'center', marginTop: 6, lineHeight: 18 },
+  docCard: { marginBottom: 12 },
+  cardTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 },
+  typeBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  typeBadgeTxt: { fontFamily: FONTS.sansBold, fontSize: 11.5 },
+  docTitle: { fontFamily: FONTS.sansBold, fontSize: 15.5, color: COLORS.ink },
+  docMeta: { fontFamily: FONTS.sansMedium, fontSize: 12, color: COLORS.muted, marginTop: 3 },
+  fileRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 8,
+  },
+  fileNameTxt: { flex: 1, fontFamily: FONTS.sansSemiBold, fontSize: 12, color: COLORS.inkDark, marginRight: 8 },
+  dlCountTxt: { fontFamily: FONTS.sansBold, fontSize: 11.5, color: COLORS.primary },
+  topicsTxt: { fontFamily: FONTS.sans, fontSize: 12, color: COLORS.inkDark, marginTop: 7 },
+  cardActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  viewBtn: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
+    borderRadius: 11,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  viewBtnTxt: { color: '#ffffff', fontFamily: FONTS.sansBold, fontSize: 13 },
+  dlBtn: {
+    flex: 1,
+    backgroundColor: '#ecfdf5',
+    borderWidth: 1,
+    borderColor: '#6ee7b7',
+    borderRadius: 11,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  dlBtnTxt: { color: '#047857', fontFamily: FONTS.sansBold, fontSize: 13 },
+  uploaderNote: { fontFamily: FONTS.sans, fontSize: 11, color: COLORS.muted, marginTop: 8 },
 });

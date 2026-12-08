@@ -64,7 +64,7 @@ export const ReportFormScreen: React.FC = () => {
       type: issueType,
       text: text.trim(),
       loc,
-      anon,
+      anon: selectedMod === 'women' ? anon : false,
       photo,
       mediaMeta,
     });
@@ -244,14 +244,16 @@ export const ReportFormScreen: React.FC = () => {
         )}
       </View>
 
-      <Card style={{ paddingVertical: 6 }}>
-        <SwitchRow
-          title="Report Anonymously"
-          subtitle="Your name and mobile number stay hidden from staff"
-          value={anon}
-          onValueChange={setAnon}
-        />
-      </Card>
+      {selectedMod === 'women' ? (
+        <Card style={{ paddingVertical: 6 }}>
+          <SwitchRow
+            title="Report Anonymously (Subhadra Shakti)"
+            subtitle="Your name and mobile number stay hidden from staff"
+            value={anon}
+            onValueChange={setAnon}
+          />
+        </Card>
+      ) : null}
 
       <AppButton title={submitting ? 'Submitting...' : 'Submit Report'} disabled={submitting} onPress={handleSubmit} />
     </View>

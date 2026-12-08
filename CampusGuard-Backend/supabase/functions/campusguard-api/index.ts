@@ -341,6 +341,12 @@ const mapQuestionPaper = (row: any) => ({
   semester: row.semester,
   examYear: row.exam_year,
   examType: row.exam_type,
+  docType: row.doc_type || 'PQP',
+  fileName: row.file_name || `${row.subject_code || 'Doc'}.pdf`,
+  mimeType: row.mime_type || 'application/pdf',
+  fileSize: Number(row.file_size || 0),
+  fileUrl: row.file_url || null,
+  fileData: row.file_data || null,
   uploadedBy: row.uploaded_by,
   uploaderSid: row.uploader_sid,
   summaryTopics: row.summary_topics || '',
@@ -648,21 +654,22 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
         supabase
           .from('ota_releases')
-          .select('ota_version_code, min_binary_version, version_name, sha256, notes, force_update, created_at')
+          .select('ota_version_code, min_binary_version, max_binary_version, version_name, sha256, notes, force_update, created_at')
           .lte('min_binary_version', binaryParam)
+          .gte('max_binary_version', binaryParam)
           .order('ota_version_code', { ascending: false })
           .limit(1)
           .maybeSingle(),
       ]);
-      const baseOrigin = `${url.origin}/functions/v1/campusguard-api`;
+      const baseOrigin = `https://${url.host}/functions/v1/campusguard-api`;
       return json({
-        versionCode: rel?.version_code ?? 4,
-        versionName: rel?.version_name ?? '1.0.3',
+        versionCode: rel?.version_code ?? 5,
+        versionName: rel?.version_name ?? '1.0.4',
         apkUrl: rel?.apk_url ?? 'https://github.com/SravanKumar-7/Campus-Guard/releases/latest/download/app-release.apk',
         notes: rel?.notes ?? '',
         forceUpdate: Boolean(rel?.force_update),
         otaVersionCode: ota?.ota_version_code ?? 0,
-        otaMinBinary: ota?.min_binary_version ?? 4,
+        otaMinBinary: ota?.min_binary_version ?? binaryParam,
         otaVersionName: ota?.version_name ?? '',
         otaSha256: ota?.sha256 ?? '',
         otaNotes: ota?.notes ?? '',
@@ -914,7 +921,7 @@ Deno.serve(async (req: Request) => {
         loc: location,
         status: 'Received',
         time: now,
-        anon: Boolean(anon),
+        anon: mod === 'women' ? Boolean(anon) : false,
         by_name: stu.name,
         sid: stu.sid,
         mobile: stu.mobile,
@@ -1257,7 +1264,7 @@ Deno.serve(async (req: Request) => {
         .single();
       return json({ ride: mapRidePool(row) }, 201);
     }
-    const rideActionMatch = path.match(/^\/rides\/([^/]+)\/(join|leave|flag-spam)$/);
+    const rideActionMatch = path.match(/^\/rides\/([^/]+)\/(join|leave|flag-spam|complete)$/);
     if (method === 'POST' && rideActionMatch) {
       const [, rideId, act] = rideActionMatch;
       const { data: row } = await supabase.from('ride_pools').select('*').eq('id', rideId).eq('college_code', collegeCode).maybeSingle();
@@ -1266,6 +1273,15 @@ Deno.serve(async (req: Request) => {
         const nextFlags = Number(row.spam_reports || 0) + 1;
         const { data: upd } = await supabase.from('ride_pools').update({ spam_reports: nextFlags }).eq('id', row.id).select('*').single();
         await pushNotif(collegeCode, 'admin', null, 'Spam Report', `🚩 Ride Pool ${row.id} Flagged`, `${row.driver_name}'s ride (${row.from_loc} → ${row.to_loc}) flagged (${nextFlags}x).`);
+        return json({ ride: mapRidePool(upd) });
+      }
+      if (act === 'complete') {
+        if (auth.role === 'student' && row.student_sid !== auth.sid) return json({ error: 'Only the ride host can mark this ride completed' }, 403);
+        const { data: upd } = await supabase.from('ride_pools').update({ status: 'Completed' }).eq('id', row.id).select('*').single();
+        const paxList = Array.isArray(row.passengers_json) ? row.passengers_json : [];
+        for (const p of paxList) {
+          if (p?.sid) await pushNotif(collegeCode, 'student', p.sid, 'Green Commute', `Ride Completed (${row.mode})`, `${row.driver_name} marked the trip (${row.from_loc} → ${row.to_loc}) as completed.`);
+        }
         return json({ ride: mapRidePool(upd) });
       }
       if (auth.role !== 'student') return json({ error: 'Forbidden' }, 403);
@@ -1304,21 +1320,24 @@ Deno.serve(async (req: Request) => {
       return json({ questionPapers: (rows || []).map(mapQuestionPaper) });
     }
     if (method === 'POST' && path === '/papers') {
-      const { subjectCode, subjectName, department, semester, examYear, examType, summaryTopics, questionsText } = body;
-      if (!subjectCode || !subjectName || !department || !semester) return json({ error: 'Subject code, subject name, department, and semester are required' }, 400);
-      let uploaderName = 'Campus Contributor';
-      const uploaderSid = auth.sid || auth.cid || 'ADMIN';
-      if (auth.role === 'student' && auth.sid) {
-        const { data: stu } = await supabase.from('students').select('name').eq('sid', auth.sid).maybeSingle();
-        if (stu) uploaderName = stu.name;
+      if (!['coordinator', 'admin'].includes(auth.role)) {
+        return json({ error: 'Only Coordinators and Administration can upload materials to SmartLib' }, 403);
+      }
+      const { subjectCode, subjectName, department, semester, examYear, examType, docType, fileName, mimeType, fileSize, fileUrl, fileData, summaryTopics, questionsText } = body;
+      if (!subjectCode || !subjectName || !department || !semester) return json({ error: 'Subject code, subject name, branch, and semester are required' }, 400);
+      if (!fileData && !fileUrl) return json({ error: 'Please attach a document file (PDF/PPT/DOC/Image) or provide a file URL' }, 400);
+      let uploaderName = auth.role === 'admin' ? 'Administration' : 'Campus Coordinator';
+      const uploaderSid = auth.staffId || auth.cid || 'ADMIN';
+      if (auth.role === 'coordinator' && auth.staffId) {
+        const { data: stf } = await supabase.from('staff').select('n').eq('id', auth.staffId).maybeSingle();
+        if (stf?.n) uploaderName = stf.n;
       }
       const questions = Array.isArray(body.questions) ? body.questions : String(questionsText || '').split('\n').map((x: string) => x.trim()).filter(Boolean);
-      if (!questions.length) return json({ error: 'Please add at least one exam question or topic line' }, 400);
       const now = Date.now();
-      const { data: row } = await supabase
+      const { data: row, error: insErr } = await supabase
         .from('question_papers')
         .insert({
-          id: `PYQ${now % 100000}`,
+          id: `SM${now % 100000}`,
           college_code: collegeCode,
           title: String(subjectName).trim(),
           subject_code: String(subjectCode).trim().toUpperCase(),
@@ -1326,7 +1345,13 @@ Deno.serve(async (req: Request) => {
           department: String(department).trim().toUpperCase(),
           semester: String(semester).trim(),
           exam_year: String(examYear || new Date().getFullYear()).trim(),
-          exam_type: String(examType || 'Semester End').trim(),
+          exam_type: String(examType || docType || 'Semester').trim(),
+          doc_type: String(docType || 'Material PDF').trim(),
+          file_name: String(fileName || `${String(subjectCode).trim().toUpperCase()}.pdf`).trim(),
+          mime_type: String(mimeType || 'application/pdf').trim(),
+          file_size: Number(fileSize || 0),
+          file_url: fileUrl ? String(fileUrl).trim() : null,
+          file_data: fileData ? String(fileData) : null,
           uploaded_by: uploaderName,
           uploader_sid: uploaderSid,
           summary_topics: String(summaryTopics || '').trim(),
@@ -1336,8 +1361,15 @@ Deno.serve(async (req: Request) => {
         })
         .select('*')
         .single();
-      await pushNotif(collegeCode, 'student', null, 'Question Papers', `New PYQ Added: ${row.subject_code}`, `${row.title} (${row.department} · ${row.semester}) uploaded by ${uploaderName}.`);
+      if (insErr) return json({ error: insErr.message }, 500);
+      await pushNotif(collegeCode, 'student', null, 'SmartLib', `📚 SmartLib: ${row.subject_code} (${row.doc_type})`, `${row.title} · ${row.department} ${row.semester} uploaded by ${uploaderName}.`);
       return json({ paper: mapQuestionPaper(row) }, 201);
+    }
+    const delPaperMatch = path.match(/^\/papers\/([^/]+)$/);
+    if (method === 'DELETE' && delPaperMatch) {
+      if (!['coordinator', 'admin'].includes(auth.role)) return json({ error: 'Only Coordinators and Administration can remove SmartLib documents' }, 403);
+      await supabase.from('question_papers').delete().eq('id', delPaperMatch[1]).eq('college_code', collegeCode);
+      return json({ ok: true });
     }
     const paperActionMatch = path.match(/^\/papers\/([^/]+)\/(download|flag-spam)$/);
     if (method === 'POST' && paperActionMatch) {

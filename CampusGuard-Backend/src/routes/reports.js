@@ -94,7 +94,7 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     cleanText,
     location,
     now,
-    anon ? 1 : 0,
+    mod === 'women' ? (anon ? 1 : 0) : 0,
     stu.name,
     stu.sid,
     stu.mobile,

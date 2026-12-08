@@ -4,7 +4,43 @@ This document records every change made to the **CampusGuard** platform (`Campus
 
 ---
 
-## v1.0.3 (Current) — Built-In Live Over-The-Air (OTA) App Updates
+## v1.0.4 — Single Launch Screen, Login College Selector, Scoped Anonymous, Upgraded Carpool & SmartLib
+**Date:** 2026-12-08  
+**APK Version:** `versionCode 5` · `versionName "1.0.4"`  
+**Live Supabase Edge Function:** `campusguard-api` (Version 7+)
+
+### 1. Smooth Single-Logo Entry, Pre-Login Dashboard & Login College Selector
+- Removed the duplicate JS splash overlay (`splashDone`) so the native Android splash fades cleanly into the **CampusGuard Pre-Login Overview Dashboard** (`App.tsx`, `LandingAuthScreen.tsx`).
+- Kept the pre-login Overview Dashboard (How CampusGuard Works, Active Response Wings, Student / Administration / Coordinator Login buttons) without the college dropdown, and placed the **Select College** dropdown exclusively inside the **Login Page**.
+
+### 2. Anonymous Reporting Scoped to Subhadra Shakti Only
+- Removed the anonymous reporting switch from Green Campus, Anti-Drug, Campus Wellbeing, and Campus Medical (`ReportFormAndConfirmationScreen.tsx`).
+- Enabled anonymous reporting exclusively for **Subhadra Shakti (Women's Wing)** (`mod === 'women'`), enforced in both `AppContext.tsx` and backend/Edge Function `POST /reports`.
+
+### 3. Upgraded Car & Bike Pooling (`RidePoolScreen.tsx`)
+- Added quick filter tabs (**Open**, **My Rides**, **All**, **Completed**), Verified Student ID tags, co-rider call shortcuts, `🛡️ Share Trip` safety share, quick route presets, and driver **`✓ Complete`** (`POST /rides/:id/complete`).
+
+### 4. SmartLib Document Hub (Replaced Question Papers)
+- Renamed Question Papers to **SmartLib** across Student Home, Navigation Drawer, Coordinator Dashboard, and Admin Dashboard.
+- Auto-matches students to their **Branch & Semester** from their profile with one-tap chips (`Sem 1`–`Sem 8` and `PQP`, `Model Paper`, `Material PDF`, `PPT`, `Lab Manual`)—no manual searching required.
+- Restricted uploads and deletions (`POST /papers`, `DELETE /papers/:id`) strictly to **Coordinators & Admins** (`SmartLibManagerPanel.tsx`); students get read/view/download access (`HTTP 403` if a student attempts upload).
+- Added native Android in-app **PDF page-by-page viewer** (`PdfRenderer`), image preview, document file picker, and **`Downloads/CampusGuard`** saver (`CampusNativeModule.kt`, `SmartLibViewerModal.tsx`).
+- Added `max_binary_version` on `public.ota_releases` so OTA updates target their matching binary build cleanly.
+- Configured automatic versioned APK naming (`CampusGuard-v<versionName>.apk`, producing `CampusGuard-v1.0.4.apk`) in `CampusGuardAndroid/android/app/build.gradle`.
+
+---
+
+## v1.0.3-ota1 (Live OTA #1) — Instant 4-Second Live Notification Sync
+**Date:** 2026-12-08  
+**OTA Version:** `ota_version_code 1` (applies live inside `v1.0.3` Build 4 without reinstalling APK)
+
+### What Changed
+- Eliminated notification & report sync delay across phones: added automatic 4-second live background sync (`syncBootstrapQuietly`) whenever the app is open, plus immediate sync on app foreground resume and report submission.
+- New notifications trigger instant Android notification banners as soon as they arrive.
+
+---
+
+## v1.0.3 — Built-In Live Over-The-Air (OTA) App Updates
 **Date:** 2026-12-08  
 **APK Version:** `versionCode 4` · `versionName "1.0.3"`  
 **Live Supabase Edge Function:** `campusguard-api` (Version 4)
