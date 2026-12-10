@@ -15,6 +15,7 @@ import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusN
 import { AppButton, Avatar, Card, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
 import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
+import { ActivityHistoryView } from '../../components/ActivityHistoryView';
 
 export const CoordinatorDashboardScreen: React.FC = () => {
   const {
@@ -51,7 +52,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     };
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [kfilter, setKfilter] = useState<'all' | 'high' | 'review' | 'esc'>('all');
+  const [kfilter, setKfilter] = useState<'all' | 'open' | 'high' | 'review' | 'esc' | 'solved'>('all');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [anonDrafts, setAnonDrafts] = useState<Record<string, string>>({});
 
@@ -72,9 +73,10 @@ export const CoordinatorDashboardScreen: React.FC = () => {
   const actSos = data.sos.filter((s) => s.status === 'Active').length;
 
   const navItems: Array<{ key: CoordPane; icon: string; label: string; badge?: number }> = [
-    { key: 'inbox', icon: '📥', label: 'Assigned Cases', badge: open.length },
+    { key: 'inbox', icon: '📥', label: 'All Cases', badge: mine.length },
+    { key: 'history', icon: '🕒', label: 'Full History', badge: mine.length + data.sos.length },
     { key: 'escalated', icon: '⚠️', label: 'Escalated Tasks', badge: escList.length },
-    { key: 'done', icon: '✅', label: 'Resolved History', badge: done.length },
+    { key: 'done', icon: '✅', label: 'Solved Cases', badge: done.length },
     ...(me.sos ? [{ key: 'alerts' as CoordPane, icon: '🚨', label: 'SOS Alerts', badge: actSos }] : []),
     { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
     { key: 'me', icon: '🪪', label: 'Coordinator Profile' },
@@ -262,12 +264,22 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     );
   };
 
-  const filteredOpen = open.filter(
+  const allSorted = [...mine].sort(
+    (a, b) =>
+      (a.status === 'Resolved' ? 1 : 0) - (b.status === 'Resolved' ? 1 : 0) ||
+      (b.escalated ? 1 : 0) - (a.escalated ? 1 : 0) ||
+      (a.p === 'High' ? 0 : 1) - (b.p === 'High' ? 0 : 1) ||
+      b.time - a.time
+  );
+
+  const filteredOpen = allSorted.filter(
     (r) =>
       kfilter === 'all' ||
-      (kfilter === 'high' && r.p === 'High') ||
+      (kfilter === 'open' && r.status !== 'Resolved') ||
+      (kfilter === 'high' && r.p === 'High' && r.status !== 'Resolved') ||
       (kfilter === 'review' && r.status === 'In review') ||
-      (kfilter === 'esc' && r.escalated)
+      (kfilter === 'esc' && r.escalated && r.status !== 'Resolved') ||
+      (kfilter === 'solved' && r.status === 'Resolved')
   );
 
   const initial = me.n.replace(/^(Dr\.|Mr\.|Ms\.|Miss|Prof\.|Capt\.|Nurse)\s+/, '')[0] || 'C';
@@ -365,6 +377,8 @@ export const CoordinatorDashboardScreen: React.FC = () => {
               ))
             )}
           </Card>
+        ) : coordPane === 'history' ? (
+          <ActivityHistoryView viewerRole="coordinator" />
         ) : coordPane === 'smartlib' ? (
           <SmartLibManagerPanel />
         ) : coordPane === 'me' ? (
@@ -405,9 +419,11 @@ export const CoordinatorDashboardScreen: React.FC = () => {
             <View style={styles.chips}>
               {(
                 [
-                  ['all', `All Open (${open.length})`],
-                  ['high', `High Priority (${hi.length})`],
+                  ['all', `All (${mine.length})`],
+                  ['open', `Open (${open.length})`],
                   ['review', `In Review (${inRev.length})`],
+                  ['solved', `Solved (${done.length})`],
+                  ['high', `High (${hi.length})`],
                   ['esc', `Escalated (${escList.length})`],
                 ] as const
               ).map(([k, lbl]) => (

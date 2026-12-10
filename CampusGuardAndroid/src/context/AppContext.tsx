@@ -41,9 +41,11 @@ import {
   confirmOtaHealthy,
   downloadAndApplyOta,
   getCurrentCoords,
+  getFastCoords,
   getOtaInfo,
-  openSosSms,
+  requestSosPermissions,
   restartAppNative,
+  sendSosSmsAll,
   showLocalNotification,
   startIncomingRingtone,
   stopIncomingRingtone,
@@ -164,6 +166,7 @@ interface AppContextValue {
   rejectReportBroadcast: (reportId: string) => Promise<void>;
   resolveEmergencyBroadcast: (broadcastId: string) => Promise<void>;
   triggerSos: (prefix?: string, customName?: string, customTargets?: string[]) => Promise<void>;
+  resendSosLocation: () => Promise<void>;
   resolveSos: (id: string) => Promise<void>;
   addContact: (name: string, ph: string, rel: string) => Promise<boolean>;
   deleteContact: (index: number, id?: number | string) => Promise<void>;
@@ -266,6 +269,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const callTimer = useRef<any>(null);
   const callTalkTimer = useRef<any>(null);
   const liveLocTimer = useRef<any>(null);
+  const lastKnownCoordsRef = useRef<{ lat: number; lng: number; live: boolean }>({
+    lat: 17.3457,
+    lng: 78.7214,
+    live: false,
+  });
   const offlineOtpRef = useRef<string | null>(null);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBaselineReadyRef = useRef<boolean>(false);
@@ -404,7 +412,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           otaNotes?: string;
           otaForceUpdate?: boolean;
           otaBundleUrl?: string | null;
-        }>(`/app/version?binary=${binaryVer}`, { timeoutMs: 7000 });
+        }>(`/app/version?binary=${binaryVer}&ota=${info.otaVersionCode || 0}`, { timeoutMs: 7000 });
 
         if (
           res?.otaVersionCode &&
@@ -559,19 +567,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       vibratePulse(240);
-      const coords = await getCurrentCoords();
-      const name = customName || stu.name || 'Student';
 
-      let created: SosAlert | null = null;
-      try {
-        const res = await apiRequest<{ sos: SosAlert }>('/sos', {
-          method: 'POST',
-          body: { lat: coords.lat, lng: coords.lng, targets, name, prefix },
-        });
-        created = res.sos;
-        setOnline(true);
-      } catch {
-        created = {
+      // Grab instant cached GPS/network coords (< 5ms) without blocking on slow satellite lock
+      let coords = lastKnownCoordsRef.current;
+      const fast = await getFastCoords();
+      if (fast.live) {
+        coords = fast;
+        lastKnownCoordsRef.current = fast;
+      } else if (!coords.live) {
+        // Fallback for older APK builds without getFastLastKnownLocation: brief 1.5s race
+        try {
+          const quick = await Promise.race([
+            getCurrentCoords(),
+            new Promise<{ lat: number; lng: number; live: boolean }>((r) =>
+              setTimeout(() => r(coords), 1500)
+            ),
+          ]);
+          if (quick.live) {
+            coords = quick;
+            lastKnownCoordsRef.current = quick;
+          }
+        } catch {}
+      }
+
+      const name = customName || stu.name || 'Student';
+      const phones = data.contacts.map((c) => c.ph).filter(Boolean);
+      const mapLink = `https://maps.google.com/?q=${coords.lat},${coords.lng}`;
+      const smsMsg =
+        prefix === 'W'
+          ? `🚨 SAFE WALK ALERT: ${stu.name} (${data.college.name || COLLEGE_NAME}) did not check in on time! Live location: ${mapLink}`
+          : prefix === 'SC'
+            ? `🚨 SAFE CALL ALERT: ${stu.name} (${data.college.name || COLLEGE_NAME}) may need help! Live location: ${mapLink}`
+            : `🚨 SOS from ${stu.name} at ${data.college.name || COLLEGE_NAME}! Live location: ${mapLink}`;
+
+      // Dispatch SMS immediately to ALL trusted contacts in parallel with backend SOS save
+      const smsPromise = phones.length
+        ? sendSosSmsAll(phones, smsMsg)
+        : Promise.resolve({ sentCount: 0, total: 0, method: 'none' });
+
+      const apiPromise = apiRequest<{ sos: SosAlert }>('/sos', {
+        method: 'POST',
+        body: { lat: coords.lat, lng: coords.lng, targets, name, prefix },
+      })
+        .then((res) => {
+          setOnline(true);
+          return res.sos;
+        })
+        .catch(() => ({
           id: `${prefix}${Date.now() % 100000}`,
           time: Date.now(),
           upd: Date.now(),
@@ -581,19 +623,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           lat: coords.lat,
           lng: coords.lng,
           to: targets,
-          status: 'Active',
-        };
-      }
+          status: 'Active' as const,
+        }));
+
+      const [smsRes, created] = await Promise.all([smsPromise, apiPromise]);
 
       setLastSos(created);
       applyUpdate((prev) => ({
         ...prev,
-        sos: [created!, ...prev.sos],
+        sos: [created, ...prev.sos],
         notifications: [
           {
             id: `N${Date.now()}`,
             type: 'Safety Alert',
-            title: `SOS Alert Triggered (${created!.id})`,
+            title: `SOS Alert Triggered (${created.id})`,
             body: `${name} triggered SOS at (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
             time: Date.now(),
             unread: true,
@@ -602,23 +645,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ],
       }));
 
+      if (smsRes.method === 'direct_sms' && smsRes.sentCount > 0) {
+        showToast(`SOS sent instantly to ${smsRes.sentCount}/${smsRes.total} trusted contacts!`);
+      } else if (phones.length) {
+        showToast(`SOS active! Dispatching location to ${phones.length} contact(s).`);
+      } else {
+        showToast('SOS Alert active with live location! Tap 112 if immediate danger.');
+      }
+
       showLocalNotification(
         '🚨 CampusGuard SOS Active',
-        `Emergency alert ${created.id} created with GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
+        `Emergency alert ${created.id} active (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})${
+          smsRes.sentCount > 0 ? ` · SMS sent to ${smsRes.sentCount} contact(s)` : ''
+        }.`,
         true
       );
 
-      if (prefix === 'S') {
-        showToast('SOS Alert active with live GPS! Tap 112 if immediate danger.');
-        const phones = data.contacts.map((c) => c.ph).filter(Boolean);
-        if (phones.length) {
-          const msg = `🚨 SOS from ${stu.name} at ${data.college.name || COLLEGE_NAME}! Live location: https://maps.google.com/?q=${coords.lat},${coords.lng}`;
-          openSosSms(phones, msg);
-        }
-      }
+      // Silently refine live GPS in background after SOS already fired (zero delay to user)
+      getCurrentCoords()
+        .then(async (fresh) => {
+          if (!fresh.live) return;
+          lastKnownCoordsRef.current = fresh;
+          const moved =
+            Math.abs(fresh.lat - coords.lat) > 0.0002 || Math.abs(fresh.lng - coords.lng) > 0.0002 || !coords.live;
+          if (!moved) return;
+          try {
+            const upd = await apiRequest<{ sos: SosAlert }>(`/sos/${created.id}/location`, {
+              method: 'PATCH',
+              body: { lat: fresh.lat, lng: fresh.lng },
+            });
+            setLastSos(upd.sos);
+          } catch {
+            setLastSos((prev) => (prev && prev.id === created.id ? { ...prev, lat: fresh.lat, lng: fresh.lng } : prev));
+          }
+        })
+        .catch(() => {});
     },
     [applyUpdate, data.college.name, data.contacts, data.user, showToast]
   );
+
+  const resendSosLocation = useCallback(async () => {
+    const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
+    const phones = data.contacts.map((c) => c.ph).filter(Boolean);
+    if (!phones.length) {
+      showToast('Add trusted contacts first');
+      return;
+    }
+    await requestSosPermissions();
+    const fast = await getFastCoords();
+    const coords = fast.live
+      ? fast
+      : lastSos
+        ? { lat: lastSos.lat, lng: lastSos.lng, live: true }
+        : lastKnownCoordsRef.current;
+    const msg = `🚨 Live SOS Update from ${stu.name} (${data.college.name || COLLEGE_NAME}): https://maps.google.com/?q=${coords.lat},${coords.lng}`;
+    const res = await sendSosSmsAll(phones, msg);
+    if (res.method === 'direct_sms' && res.sentCount > 0) {
+      showToast(`Updated live location sent to all ${res.sentCount} contacts!`);
+    } else {
+      showToast(`Location message prepared for ${phones.length} contact(s).`);
+    }
+  }, [data.college.name, data.contacts, data.user, lastSos, showToast]);
 
   // Safe Walk Countdown
   useEffect(() => {
@@ -1639,6 +1726,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
       }
       showToast('Trusted contact added');
+      requestSosPermissions().catch(() => {});
       return true;
     },
     [applyUpdate, data.contacts.length, showToast]
@@ -2295,6 +2383,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         liveLocation,
         toggleLiveLocation: (val) => {
           setLiveLocation(val);
+          if (val) {
+            requestSosPermissions()
+              .then(() => getFastCoords())
+              .then((c) => {
+                if (c.live) lastKnownCoordsRef.current = c;
+              })
+              .catch(() => {});
+          }
           showToast(val ? 'Live location sharing enabled' : 'Live location sharing disabled');
         },
         anonDefault,
@@ -2342,6 +2438,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateStudentProfile,
         submitReport,
         triggerSos,
+        resendSosLocation,
         resolveSos,
         addContact,
         deleteContact,

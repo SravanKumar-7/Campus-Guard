@@ -14,6 +14,7 @@ import { StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation } from '../../native/CampusNative';
 import { AppButton, Card, GradientBox } from '../../components/UI';
+import { requestSosPermissions } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
 
 export const SosScreen: React.FC<{
@@ -26,6 +27,7 @@ export const SosScreen: React.FC<{
     liveLocation,
     toggleLiveLocation,
     triggerSos,
+    resendSosLocation,
     resolveSos,
     addContact,
     deleteContact,
@@ -165,9 +167,16 @@ export const SosScreen: React.FC<{
 
         <View style={styles.noticeBox}>
           <Text style={styles.noticeTxt}>
-            <Text style={{ fontFamily: FONTS.sansBold, color: '#515e7b' }}>Live GPS &amp; Alerting: </Text>
-            Captures your GPS coordinates, logs the alert to campus security, pushes a high-priority notification, and opens SMS dispatch to your trusted contacts.
+            <Text style={{ fontFamily: FONTS.sansBold, color: '#515e7b' }}>Instant Live GPS &amp; All-Contact SMS: </Text>
+            Sends immediately using your latest GPS lock and dispatches emergency SMS to all trusted contacts simultaneously (grant SMS &amp; Location permission once below for zero-tap sending).
           </Text>
+          <AppButton
+            title="⚡ Enable Instant Auto-SMS & GPS"
+            small
+            variant="ghost"
+            style={{ marginTop: 8 }}
+            onPress={() => requestSosPermissions()}
+          />
         </View>
       </Card>
 
@@ -217,17 +226,16 @@ export const SosScreen: React.FC<{
           </TouchableOpacity>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
             <AppButton
+              title="📤 Send Location SMS to All"
+              small
+              style={{ flexGrow: 1, minWidth: 160 }}
+              onPress={resendSosLocation}
+            />
+            <AppButton
               title="I am safe · Close alert"
               small
               variant="red"
               style={{ flexGrow: 1, minWidth: 150 }}
-              onPress={() => resolveSos(lastSos.id)}
-            />
-            <AppButton
-              title="Acknowledge"
-              small
-              variant="ghost"
-              style={{ flexGrow: 1, minWidth: 110 }}
               onPress={() => resolveSos(lastSos.id)}
             />
           </View>

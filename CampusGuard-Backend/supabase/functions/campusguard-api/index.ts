@@ -662,12 +662,13 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
       ]);
       const baseOrigin = `https://${url.host}/functions/v1/campusguard-api`;
+      const hasPublishedApk = Boolean(rel?.apk_published && rel?.apk_url);
       return json({
-        versionCode: rel?.version_code ?? 5,
-        versionName: rel?.version_name ?? '1.0.4',
-        apkUrl: rel?.apk_url ?? 'https://github.com/SravanKumar-7/Campus-Guard/releases/latest/download/app-release.apk',
-        notes: rel?.notes ?? '',
-        forceUpdate: Boolean(rel?.force_update),
+        versionCode: hasPublishedApk ? rel.version_code : binaryParam,
+        versionName: hasPublishedApk ? rel.version_name : (ota?.version_name || rel?.version_name || '1.0.5'),
+        apkUrl: hasPublishedApk ? rel.apk_url : null,
+        notes: hasPublishedApk ? (rel?.notes ?? '') : '',
+        forceUpdate: hasPublishedApk ? Boolean(rel?.force_update) : false,
         otaVersionCode: ota?.ota_version_code ?? 0,
         otaMinBinary: ota?.min_binary_version ?? binaryParam,
         otaVersionName: ota?.version_name ?? '',
@@ -1504,6 +1505,30 @@ Deno.serve(async (req: Request) => {
         answer = `${colName} Summary:\n• Total Reports: ${reps.length} (${spamCount} spam)\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• Top Block: ${topBlock[0]} (${topBlock[1]})`;
       }
       return json({ answer });
+    }
+    if (method === 'POST' && path === '/admin/ota') {
+      const otaCode = Number(body.otaVersionCode);
+      const minBin = Number(body.minBinaryVersion || 4);
+      const maxBin = Number(body.maxBinaryVersion || 6);
+      const verName = String(body.versionName || `ota-${otaCode}`);
+      const sha = String(body.sha256 || '').trim();
+      const b64 = String(body.bundleGzBase64 || '').trim();
+      const notes = String(body.notes || '').trim();
+      const force = Boolean(body.forceUpdate);
+      if (!otaCode || !sha || !b64) return json({ error: 'otaVersionCode, sha256, and bundleGzBase64 are required' }, 400);
+      const { error: upErr } = await supabase.from('ota_releases').upsert({
+        ota_version_code: otaCode,
+        min_binary_version: minBin,
+        max_binary_version: maxBin,
+        version_name: verName,
+        sha256: sha,
+        bundle_gz_base64: b64,
+        notes,
+        force_update: force,
+        created_at: Date.now(),
+      }, { onConflict: 'ota_version_code' });
+      if (upErr) return json({ error: upErr.message }, 500);
+      return json({ ok: true, otaVersionCode: otaCode, versionName: verName, minBin, maxBin }, 201);
     }
 
     return json({ error: `Route not found: ${method} ${path}` }, 404);

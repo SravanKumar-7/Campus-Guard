@@ -42,15 +42,23 @@ export const MyReportsScreen: React.FC<{
 
       <View style={styles.topRow}>
         <Text style={styles.muted}>{myReports.length} report(s) submitted</Text>
-        <AppButton
-          title="+ New Report"
-          small
-          onPress={() => {
-            setSelectedMod('green');
-            setLastCreatedReportId(null);
-            setStudentScreen('form');
-          }}
-        />
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          <AppButton
+            title="🕒 History"
+            small
+            variant="ghost"
+            onPress={() => setStudentScreen('history')}
+          />
+          <AppButton
+            title="+ New Report"
+            small
+            onPress={() => {
+              setSelectedMod('green');
+              setLastCreatedReportId(null);
+              setStudentScreen('form');
+            }}
+          />
+        </View>
       </View>
 
       {myReports.length === 0 ? (

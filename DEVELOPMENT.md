@@ -4,6 +4,46 @@ This document records every change made to the **CampusGuard** platform (`Campus
 
 ---
 
+## v1.0.5-ota3 (Live Cloud OTA #3) — Fixed Post-OTA GitHub 404 Popup
+**Date:** 2026-12-09  
+**OTA Version:** `ota_version_code 3` (`min_binary_version 4`, `max_binary_version 6`)
+
+### What Changed
+- Fixed the bug where applying a cloud OTA update and restarting immediately triggered a fallback `"Download & Install Update"` APK modal pointing to an unpublished GitHub Release (`404 Not Found`).
+- Added `public.app_releases.apk_published` (`DEFAULT false`) and updated `GET /app/version` on `campusguard-api` so browser APK download prompts only appear when a verified `.apk` release is explicitly published.
+- Updated `AppContext.tsx` to include `&ota=` in `/app/version` checks cleanly.
+
+---
+
+## v1.0.5-ota2 (Live Cloud OTA #2) — No-Reinstall Update to Phones
+**Date:** 2026-12-09  
+**OTA Version:** `ota_version_code 2` (`min_binary_version 4`, `max_binary_version 6`)
+
+### What Changed
+- Published live cloud OTA bundle (`1.0.5-ota2`) directly to Supabase `public.ota_releases` so phones already running `v1.0.3`, `v1.0.4`, or `v1.0.5` receive the **YouTube-style Full History Page**, **Coordinator & Admin In-Progress + Solved filters**, **Admin `.csv` file export** (with Share fallback on older APKs), and **SOS fallback multi-contact dispatch** automatically inside the app without reinstalling an APK.
+
+---
+
+## v1.0.5 — Instant Multi-Contact SOS & YouTube-Style Full Activity History
+**Date:** 2026-12-09  
+**APK Version:** `versionCode 6` · `versionName "1.0.5"`
+
+### 1. Instant Multi-Contact SOS Dispatch
+- Eliminated the 6–14 second SOS delay by adding native `getFastLastKnownLocation()` (`LocationManager` cached GPS/Network/Fused lookup) in `CampusNativeModule.kt` and refining high-accuracy GPS asynchronously in the background via `PATCH /sos/:id/location`.
+- Added `SEND_SMS` permission (`AndroidManifest.xml`) and `sendSosSmsAll()` using `SmsManager` (`divideMessage` + multipart text dispatch) so emergency live-location SMS sends immediately to **every** trusted contact simultaneously (with `;`-separated composer fallback if `SEND_SMS` is not granted yet).
+- Also wired trusted-contact SMS dispatch for Safe Walk expiry and Safe Call alerts, plus a **"Send Location SMS to All"** button on the Active SOS card (`SosScreen.tsx`).
+
+### 2. Full Chronological History Page & Coordinator/Admin Case Filters
+- Added `ActivityHistoryView.tsx` & `StudentHistoryScreen`: a chronological timeline grouped by **Today**, **Yesterday**, **This Week**, and **Earlier** with live search, filter chips (**All**, **In Progress**, **Solved**, **Reports**, **SOS**, **Carpool**, **SmartLib**), expandable cards showing step-by-step progress timelines (`r.log`), chats, photos, and map links.
+- Added **Full History** (`🕒`) to Student Home/Drawer, Coordinator Drawer, and Admin Drawer.
+- Updated `CoordinatorDashboardScreen.tsx` so **All Cases** displays Received, In Review, and **Solved** cases right on the main screen with quick filter tabs (**All**, **Open**, **In Review**, **Solved**, **High**, **Escalated**).
+- Updated `AdminPanels.tsx` (`AdminReportsPanel`) with **Status Filter** chips (**All**, **In Progress**, **Received**, **In Review**, **Solved**) and expanded **Progress & Resolution History** logs directly on each report card.
+
+### 3. Real `.csv` File Export in Admin Reports
+- Updated Admin **Export .CSV File** (`AdminPanels.tsx`, `CampusNative.ts`) to save an actual UTF-8 (with BOM) `.csv` file (`CampusGuard_Reports_<COLLEGE>_<DATE>.csv`) directly to `Downloads/CampusGuard/` using native `saveDocumentToDownloads`, while keeping CSV preview, Copy CSV, and Share Text options. *(Pending next APK/OTA build on user's command.)*
+
+---
+
 ## v1.0.4 — Single Launch Screen, Login College Selector, Scoped Anonymous, Upgraded Carpool & SmartLib
 **Date:** 2026-12-08  
 **APK Version:** `versionCode 5` · `versionName "1.0.4"`  

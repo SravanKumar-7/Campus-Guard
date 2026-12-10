@@ -24,6 +24,7 @@ import {
 } from './src/screens/student/AidHelplineProfileScreens';
 import { RidePoolScreen } from './src/screens/student/RidePoolScreen';
 import { QuestionPapersScreen } from './src/screens/student/QuestionPapersScreen';
+import { StudentHistoryScreen } from './src/components/ActivityHistoryView';
 import { CoordinatorDashboardScreen } from './src/screens/admin/CoordinatorDashboardScreen';
 import { AdminDashboardScreen } from './src/screens/admin/AdminDashboardScreen';
 
@@ -162,6 +163,8 @@ const RootShell: React.FC = () => {
         return <RidePoolScreen {...props} />;
       case 'papers':
         return <QuestionPapersScreen {...props} />;
+      case 'history':
+        return <StudentHistoryScreen {...props} />;
       case 'profile':
         return <StudentProfileScreen {...props} />;
       case 'home':

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { COLORS, FONTS } from '../../constants/theme';
 import { CAMPUSES, COLLEGE_NAME, LOCS, campusOf, formatPhone, formatTime } from '../../constants/campusData';
 import { useApp } from '../../context/AppContext';
-import { copyText, shareCsvText } from '../../native/CampusNative';
+import { copyText, saveCsvFileToDownloads, shareCsvText } from '../../native/CampusNative';
 import { AppButton, Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
 
 export const AdminOverviewPanel: React.FC = () => {
@@ -351,20 +351,52 @@ export const AdminReportsPanel: React.FC = () => {
   } = useApp();
 
   const [wingFilter, setWingFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'inprogress' | 'Received' | 'In review' | 'Resolved'>('all');
   const [csvText, setCsvText] = useState<string | null>(null);
   const [pickerTarget, setPickerTarget] = useState<{ reportId: string; mode: 'staff' | 'status' } | null>(null);
   const [draftAssignedIds, setDraftAssignedIds] = useState<string[]>([]);
 
   const spamCount = data.reports.filter((r) => r.isSpam).length;
+  const nonSpam = data.reports.filter((r) => !r.isSpam);
+  const solvedCount = nonSpam.filter((r) => r.status === 'Resolved').length;
+  const inProgressCount = nonSpam.filter((r) => r.status !== 'Resolved').length;
+
   const rows = data.reports
-    .filter((r) =>
-      wingFilter === 'spam'
-        ? Boolean(r.isSpam)
-        : !r.isSpam && (wingFilter === 'all' || r.mod === wingFilter) && (!blockFilter || r.loc === blockFilter)
-    )
+    .filter((r) => {
+      if (wingFilter === 'spam') return Boolean(r.isSpam);
+      if (r.isSpam) return false;
+      if (wingFilter !== 'all' && r.mod !== wingFilter) return false;
+      if (blockFilter && r.loc !== blockFilter) return false;
+      if (statusFilter === 'inprogress' && r.status === 'Resolved') return false;
+      if (['Received', 'In review', 'Resolved'].includes(statusFilter) && r.status !== statusFilter) return false;
+      return true;
+    })
     .sort((a, b) => b.time - a.time);
 
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'Unassigned';
+
+  const [savedCsvNotice, setSavedCsvNotice] = useState<string | null>(null);
+
+  const handleSaveCsvFile = async (csvContent: string) => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const filename = `CampusGuard_Reports_${data.college.code || 'ALL'}_${stamp}.csv`;
+    try {
+      const res = await saveCsvFileToDownloads(filename, csvContent);
+      const msg = `Saved ${res.fileName} to ${res.folder}`;
+      setSavedCsvNotice(msg);
+      showToast(msg);
+      Alert.alert('CSV File Exported', `${msg}. Open your Files app → Downloads → CampusGuard to view or share the .csv file.`);
+    } catch (err: any) {
+      const errMsg = String(err?.message || '');
+      if (errMsg.includes('latest CampusGuard APK')) {
+        await shareCsvText(csvContent);
+        setSavedCsvNotice('Shared CSV (install latest APK once to save directly to Downloads)');
+        showToast('Opened Share sheet (reinstall APK once to save to Downloads)');
+      } else {
+        Alert.alert('Save Failed', errMsg || 'Unable to save CSV file to Downloads.');
+      }
+    }
+  };
 
   return (
     <View>
@@ -372,12 +404,13 @@ export const AdminReportsPanel: React.FC = () => {
         <View style={styles.rowBetween}>
           <Text style={styles.cardH3}>All Campus Reports ({rows.length})</Text>
           <AppButton
-            title="Export CSV"
+            title="⬇ Export .CSV File"
             small
             variant="ghost"
             onPress={async () => {
               const csv = await exportCsv();
               setCsvText(csv);
+              await handleSaveCsvFile(csv);
             }}
           />
         </View>
@@ -392,6 +425,33 @@ export const AdminReportsPanel: React.FC = () => {
         ) : null}
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {(
+              [
+                ['all', `All (${nonSpam.length})`],
+                ['inprogress', `In Progress (${inProgressCount})`],
+                ['Received', `Received (${nonSpam.filter((r) => r.status === 'Received').length})`],
+                ['In review', `In Review (${nonSpam.filter((r) => r.status === 'In review').length})`],
+                ['Resolved', `Solved (${solvedCount})`],
+              ] as const
+            ).map(([st, lbl]) => (
+              <TouchableOpacity
+                key={st}
+                onPress={() => {
+                  setStatusFilter(st);
+                  if (wingFilter === 'spam') setWingFilter('all');
+                }}
+                style={[styles.chip, statusFilter === st && wingFilter !== 'spam' && styles.chipOn]}
+              >
+                <Text style={[styles.chipTxt, statusFilter === st && wingFilter !== 'spam' && { color: '#fff' }]}>
+                  {lbl}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             <TouchableOpacity
               onPress={() => setWingFilter('all')}
@@ -423,18 +483,31 @@ export const AdminReportsPanel: React.FC = () => {
 
         {csvText !== null ? (
           <View style={{ marginTop: 12 }}>
+            {savedCsvNotice ? (
+              <View style={{ backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', borderRadius: 10, padding: 8, marginBottom: 8 }}>
+                <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 12, color: '#047857' }}>
+                  ✅ {savedCsvNotice}
+                </Text>
+              </View>
+            ) : null}
             <TextInput style={styles.csvBox} multiline value={csvText} editable={false} />
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <AppButton
+                title="⬇ Save .CSV File"
+                small
+                onPress={() => handleSaveCsvFile(csvText)}
+              />
               <AppButton
                 title="Copy CSV"
                 small
+                variant="ghost"
                 onPress={async () => {
                   await copyText('CampusGuard Reports CSV', csvText);
                   showToast('CSV copied to clipboard');
                 }}
               />
-              <AppButton title="Share CSV" small variant="ghost" onPress={() => shareCsvText(csvText)} />
-              <AppButton title="Close" small variant="ghost" onPress={() => setCsvText(null)} />
+              <AppButton title="Share Text" small variant="ghost" onPress={() => shareCsvText(csvText)} />
+              <AppButton title="Close" small variant="ghost" onPress={() => { setCsvText(null); setSavedCsvNotice(null); }} />
             </View>
           </View>
         ) : null}
@@ -478,6 +551,19 @@ export const AdminReportsPanel: React.FC = () => {
             <Text style={styles.muted}>
               Reporter: {r.anon ? 'Anonymous' : `${r.by} (${formatPhone(r.mobile)})`}
             </Text>
+
+            {(r.log || []).length > 0 ? (
+              <View style={{ marginTop: 8, padding: 9, borderRadius: 10, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0' }}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 11.5, color: COLORS.ink, marginBottom: 4 }}>
+                  Progress &amp; Resolution History ({r.log.length})
+                </Text>
+                {r.log.map((entry, li) => (
+                  <Text key={li} style={{ fontFamily: FONTS.sans, fontSize: 12, color: entry.st === 'Resolved' ? COLORS.green : COLORS.inkDark, marginBottom: 2 }}>
+                    • <Text style={{ fontFamily: FONTS.sansBold }}>{entry.st}</Text> ({nm(entry.by)} · {formatTime(entry.time)}): {entry.t}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
 
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
               <TouchableOpacity

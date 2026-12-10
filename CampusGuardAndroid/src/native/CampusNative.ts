@@ -10,6 +10,8 @@ const NativeBridge = NativeModules.CampusNative as
       stopRingtone: () => void;
       copyToClipboard: (label: string, text: string) => Promise<boolean>;
       openSmsComposer: (phonesCsv: string, message: string) => Promise<boolean>;
+      sendSosSmsAll: (phones: string[], message: string) => Promise<{ sentCount: number; total: number; method: string }>;
+      getFastLastKnownLocation: () => Promise<{ lat?: number; lng?: number; live: boolean }>;
       getOtaInfo: () => Promise<{ otaVersionCode: number; binaryVersionCode: number }>;
       confirmOtaHealthy: () => void;
       downloadAndApplyOta: (bundleUrl: string, otaVersionCode: number, expectedSha256: string, apiKey: string) => Promise<boolean>;
@@ -126,6 +128,41 @@ export async function requestMediaPermissions(useCamera: boolean): Promise<boole
   }
 }
 
+export async function requestSosPermissions(): Promise<{ location: boolean; sms: boolean }> {
+  if (Platform.OS !== 'android') return { location: true, sms: true };
+  try {
+    const res = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+      PermissionsAndroid.PERMISSIONS.SEND_SMS,
+    ]);
+    return {
+      location:
+        res[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED ||
+        res[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] === PermissionsAndroid.RESULTS.GRANTED,
+      sms: res[PermissionsAndroid.PERMISSIONS.SEND_SMS] === PermissionsAndroid.RESULTS.GRANTED,
+    };
+  } catch {
+    return { location: false, sms: false };
+  }
+}
+
+export async function getFastCoords(): Promise<{ lat: number; lng: number; live: boolean }> {
+  try {
+    if (Platform.OS === 'android' && NativeBridge?.getFastLastKnownLocation) {
+      const fast = await NativeBridge.getFastLastKnownLocation();
+      if (fast?.live && typeof fast.lat === 'number' && typeof fast.lng === 'number') {
+        return {
+          lat: Number(fast.lat.toFixed(6)),
+          lng: Number(fast.lng.toFixed(6)),
+          live: true,
+        };
+      }
+    }
+  } catch {}
+  return { lat: 17.3457, lng: 78.7214, live: false };
+}
+
 export async function getCurrentCoords(): Promise<{ lat: number; lng: number; live: boolean }> {
   const ok = await requestLocationPermission();
   if (!ok) {
@@ -203,6 +240,33 @@ export async function copyText(label: string, text: string): Promise<boolean> {
   return false;
 }
 
+function encodeUtf8Base64(text: string): string {
+  const bytes = unescape(encodeURIComponent(text));
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+  let output = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const c1 = bytes.charCodeAt(i);
+    const c2 = i + 1 < bytes.length ? bytes.charCodeAt(i + 1) : NaN;
+    const c3 = i + 2 < bytes.length ? bytes.charCodeAt(i + 2) : NaN;
+    const e1 = c1 >> 2;
+    const e2 = ((c1 & 3) << 4) | (isNaN(c2) ? 0 : c2 >> 4);
+    const e3 = isNaN(c2) ? 64 : ((c2 & 15) << 2) | (isNaN(c3) ? 0 : c3 >> 6);
+    const e4 = isNaN(c3) ? 64 : c3 & 63;
+    output += chars.charAt(e1) + chars.charAt(e2) + chars.charAt(e3) + chars.charAt(e4);
+  }
+  return output;
+}
+
+export async function saveCsvFileToDownloads(
+  fileName: string,
+  csvContent: string
+): Promise<{ ok: boolean; fileName: string; folder: string }> {
+  const safeName = fileName.endsWith('.csv') ? fileName : `${fileName}.csv`;
+  const withBom = `\uFEFF${csvContent}`;
+  const dataUrl = `data:text/csv;base64,${encodeUtf8Base64(withBom)}`;
+  return await saveDocumentToDownloadsNative(safeName, 'text/csv', dataUrl, '');
+}
+
 export async function shareCsvText(csv: string): Promise<void> {
   await Share.share({
     title: 'CampusGuard Reports Export (CSV)',
@@ -240,16 +304,26 @@ export async function openMapsLocation(lat: number, lng: number) {
   }
 }
 
-export async function openSosSms(phones: string[], message: string) {
-  const csv = phones.filter(Boolean).join(',');
-  if (!csv) return;
+export async function sendSosSmsAll(
+  phones: string[],
+  message: string
+): Promise<{ sentCount: number; total: number; method: string }> {
+  const clean = phones.map((p) => p.replace(/[^0-9+]/g, '').trim()).filter(Boolean);
+  if (!clean.length) return { sentCount: 0, total: 0, method: 'none' };
   try {
-    if (NativeBridge?.openSmsComposer) {
-      await NativeBridge.openSmsComposer(csv, message);
-    } else {
-      await Linking.openURL(`smsto:${encodeURIComponent(csv)}?body=${encodeURIComponent(message)}`);
+    if (Platform.OS === 'android' && NativeBridge?.sendSosSmsAll) {
+      return await NativeBridge.sendSosSmsAll(clean, message);
     }
-  } catch {}
+    const sep = clean.join(';');
+    await Linking.openURL(`smsto:${encodeURIComponent(sep)}?body=${encodeURIComponent(message)}`);
+    return { sentCount: 0, total: clean.length, method: 'composer' };
+  } catch {
+    return { sentCount: 0, total: clean.length, method: 'error' };
+  }
+}
+
+export async function openSosSms(phones: string[], message: string) {
+  await sendSosSmsAll(phones, message);
 }
 
 export async function pickImageAsDataUrl(source: 'camera' | 'gallery'): Promise<string | null> {

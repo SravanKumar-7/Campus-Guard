@@ -194,6 +194,21 @@ export const StudentHomeScreen: React.FC<{
         </TouchableOpacity>
       </View>
 
+      <TouchableOpacity
+        activeOpacity={0.85}
+        style={[styles.toolTile, { marginTop: 8, width: '100%' }]}
+        onPress={() => setStudentScreen('history')}
+      >
+        <Text style={{ fontSize: 20 }}>🕒</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.toolLabel}>Activity History</Text>
+          <Text style={[styles.mutedText, { fontSize: 11 }]} numberOfLines={1}>
+            Timeline of all reported issues, progress updates, SOS &amp; trips
+          </Text>
+        </View>
+        <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12, color: COLORS.primary }}>View ↗</Text>
+      </TouchableOpacity>
+
       {last ? (
         <>
           <SectionLabel text="Your Latest Report" />

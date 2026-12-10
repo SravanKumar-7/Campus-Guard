@@ -1,5 +1,6 @@
 package edu.vits.campusguard
 
+import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,9 +10,12 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.location.Location
+import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
@@ -22,8 +26,10 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.telephony.SmsManager
 import android.util.Base64
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
@@ -32,6 +38,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -239,15 +246,153 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
     @ReactMethod
     fun openSmsComposer(phonesCsv: String, message: String, promise: Promise) {
         try {
-            val uri = Uri.parse("smsto:${Uri.encode(phonesCsv)}")
+            val formattedPhones = phonesCsv.split(",", ";")
+                .map { it.replace(Regex("[^0-9+]"), "").trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(";")
+            val uri = Uri.parse("smsto:${Uri.encode(formattedPhones, ";+")}")
             val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
                 putExtra("sms_body", message)
+                putExtra("address", formattedPhones)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             reactContext.startActivity(intent)
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("SMS_ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun sendSosSmsAll(phones: ReadableArray, message: String, promise: Promise) {
+        val cleanList = mutableListOf<String>()
+        for (i in 0 until phones.size()) {
+            val raw = phones.getString(i) ?: continue
+            val clean = raw.replace(Regex("[^0-9+]"), "").trim()
+            if (clean.isNotEmpty() && !cleanList.contains(clean)) {
+                cleanList.add(clean)
+            }
+        }
+        if (cleanList.isEmpty()) {
+            val emptyRes = Arguments.createMap().apply {
+                putInt("sentCount", 0)
+                putInt("total", 0)
+                putString("method", "none")
+            }
+            promise.resolve(emptyRes)
+            return
+        }
+
+        val hasSmsPerm = ContextCompat.checkSelfPermission(
+            reactContext,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (hasSmsPerm) {
+            try {
+                @Suppress("DEPRECATION")
+                val smsManager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    reactContext.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+                } else {
+                    SmsManager.getDefault()
+                }
+                val parts = smsManager.divideMessage(message)
+                var sentCount = 0
+                for (num in cleanList) {
+                    try {
+                        if (parts.size > 1) {
+                            smsManager.sendMultipartTextMessage(num, null, parts, null, null)
+                        } else {
+                            smsManager.sendTextMessage(num, null, message, null, null)
+                        }
+                        sentCount++
+                    } catch (_: Exception) {}
+                }
+                if (sentCount > 0) {
+                    val okRes = Arguments.createMap().apply {
+                        putInt("sentCount", sentCount)
+                        putInt("total", cleanList.size)
+                        putString("method", "direct_sms")
+                    }
+                    promise.resolve(okRes)
+                    return
+                }
+            } catch (_: Exception) {}
+        }
+
+        // Fallback to pre-filled multi-recipient SMS composer if direct permission is not granted
+        try {
+            val sepList = cleanList.joinToString(";")
+            val uri = Uri.parse("smsto:${Uri.encode(sepList, ";+")}")
+            val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
+                putExtra("sms_body", message)
+                putExtra("address", sepList)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            reactContext.startActivity(intent)
+            val fbRes = Arguments.createMap().apply {
+                putInt("sentCount", 0)
+                putInt("total", cleanList.size)
+                putString("method", "composer")
+            }
+            promise.resolve(fbRes)
+        } catch (e: Exception) {
+            promise.reject("SMS_ALL_ERR", e.message ?: "Failed to dispatch SOS SMS")
+        }
+    }
+
+    @ReactMethod
+    fun getFastLastKnownLocation(promise: Promise) {
+        try {
+            val fine = ContextCompat.checkSelfPermission(
+                reactContext,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            val coarse = ContextCompat.checkSelfPermission(
+                reactContext,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (!fine && !coarse) {
+                val res = Arguments.createMap().apply { putBoolean("live", false) }
+                promise.resolve(res)
+                return
+            }
+
+            val lm = reactContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val providers = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                providers.add(LocationManager.FUSED_PROVIDER)
+            }
+            providers.add(LocationManager.GPS_PROVIDER)
+            providers.add(LocationManager.NETWORK_PROVIDER)
+            providers.add(LocationManager.PASSIVE_PROVIDER)
+
+            var best: Location? = null
+            for (p in providers) {
+                try {
+                    val loc = lm?.getLastKnownLocation(p) ?: continue
+                    if (best == null || loc.time > best.time) {
+                        best = loc
+                    }
+                } catch (_: Exception) {}
+            }
+
+            if (best != null) {
+                val map = Arguments.createMap().apply {
+                    putDouble("lat", best.latitude)
+                    putDouble("lng", best.longitude)
+                    putBoolean("live", true)
+                }
+                promise.resolve(map)
+            } else {
+                val res = Arguments.createMap().apply { putBoolean("live", false) }
+                promise.resolve(res)
+            }
+        } catch (_: Exception) {
+            val res = Arguments.createMap().apply { putBoolean("live", false) }
+            promise.resolve(res)
         }
     }
 

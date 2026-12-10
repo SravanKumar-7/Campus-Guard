@@ -237,8 +237,8 @@ export interface AdminChatMsg {
 }
 
 export type StudentTab = 'home' | 'mine' | 'sos' | 'profile' | 'care';
-export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers';
-export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'smartlib' | 'me';
+export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers' | 'history';
+export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'smartlib' | 'history' | 'me';
 export type AdminPane =
   | 'overview'
   | 'campus'
@@ -246,6 +246,7 @@ export type AdminPane =
   | 'team'
   | 'smartlib'
   | 'ops'
+  | 'history'
   | 'insights'
   | 'alerts'
   | 'comms';

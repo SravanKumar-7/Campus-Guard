@@ -15,6 +15,7 @@ import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusN
 import { AppButton, Card, GradientBox, Tag, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
 import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
+import { ActivityHistoryView } from '../../components/ActivityHistoryView';
 import {
   AdminCampusStatsPanel,
   AdminOverviewPanel,
@@ -60,7 +61,8 @@ export const AdminDashboardScreen: React.FC = () => {
   const navItems: Array<{ key: AdminPane; icon: string; label: string; badge?: number }> = [
     { key: 'overview', icon: '📊', label: 'Overview' },
     { key: 'campus', icon: '🗺️', label: 'Campus Stats' },
-    { key: 'reports', icon: '📋', label: 'All Reports', badge: open.length },
+    { key: 'reports', icon: '📋', label: 'All Reports', badge: R.length },
+    { key: 'history', icon: '🕒', label: 'Full History', badge: R.length + data.sos.length },
     { key: 'team', icon: '👥', label: 'Teams & Rules' },
     { key: 'ops', icon: '🚨', label: 'Safety Ops', badge: actSos.length || undefined },
     { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
@@ -458,6 +460,7 @@ export const AdminDashboardScreen: React.FC = () => {
         {adminPane === 'overview' && <AdminOverviewPanel />}
         {adminPane === 'campus' && <AdminCampusStatsPanel />}
         {adminPane === 'reports' && <AdminReportsPanel />}
+        {adminPane === 'history' && <ActivityHistoryView viewerRole="admin" />}
         {adminPane === 'team' && <AdminTeamPanel />}
         {adminPane === 'ops' && renderOps()}
         {adminPane === 'smartlib' && <SmartLibManagerPanel />}
