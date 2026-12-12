@@ -5,7 +5,7 @@ import { COLORS, FONTS } from '../constants/theme';
 import { formatTime } from '../constants/campusData';
 import { StudentScreen, StudentUser } from '../types';
 import { useApp } from '../context/AppContext';
-import { AppButton, Avatar, GradientBox, Tag } from './UI';
+import { AppButton, Avatar, GradientBox, Tag, useThemeUI } from './UI';
 
 export const StudentHeader: React.FC<{
   title: string;
@@ -14,21 +14,26 @@ export const StudentHeader: React.FC<{
   onToggleNotif: () => void;
 }> = ({ title, subtitle, onOpenMenu, onToggleNotif }) => {
   const { data, setStudentScreen, setSelectedMod, setLastCreatedReportId } = useApp();
+  const { colors } = useThemeUI();
   const user = (data.user as StudentUser) || { name: 'Student', photo: null };
   const unread = data.notifications.filter((n) => n.unread).length;
 
   return (
     <View style={styles.header}>
       <View style={styles.headerLeft}>
-        <TouchableOpacity onPress={onOpenMenu} style={styles.iconBtn} accessibilityLabel="Navigation Menu">
-          <Text style={styles.iconBtnTxt}>☰</Text>
+        <TouchableOpacity
+          onPress={onOpenMenu}
+          style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.line }]}
+          accessibilityLabel="Navigation Menu"
+        >
+          <Text style={[styles.iconBtnTxt, { color: colors.ink }]}>☰</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setStudentScreen('profile')} activeOpacity={0.8}>
           <Avatar name={user.name} photo={user.photo} size="sm" />
         </TouchableOpacity>
         <View style={{ flex: 1, minWidth: 0 }}>
-          {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
-          <Text style={styles.title} numberOfLines={1}>
+          {subtitle ? <Text style={[styles.subtitle, { color: colors.muted }]} numberOfLines={1}>{subtitle}</Text> : null}
+          <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
             {title}
           </Text>
         </View>
@@ -45,8 +50,12 @@ export const StudentHeader: React.FC<{
           }}
           style={{ marginRight: 6 }}
         />
-        <TouchableOpacity onPress={onToggleNotif} style={styles.iconBtn} accessibilityLabel="Notifications">
-          <Text style={styles.iconBtnTxt}>🔔</Text>
+        <TouchableOpacity
+          onPress={onToggleNotif}
+          style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.line }]}
+          accessibilityLabel="Notifications"
+        >
+          <Text style={[styles.iconBtnTxt, { color: colors.ink }]}>🔔</Text>
           {unread > 0 ? (
             <View style={styles.nbadge}>
               <Text style={styles.nbadgeTxt}>{unread}</Text>
@@ -60,14 +69,15 @@ export const StudentHeader: React.FC<{
 
 export const NotificationsModal: React.FC<{ visible: boolean; onClose: () => void }> = ({ visible, onClose }) => {
   const { data, markNotificationRead } = useApp();
+  const { colors } = useThemeUI();
   const unread = data.notifications.filter((n) => n.unread).length;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity activeOpacity={1} onPress={onClose} style={styles.modalOverlay}>
-        <TouchableOpacity activeOpacity={1} style={styles.notifCard} onPress={() => {}}>
+        <TouchableOpacity activeOpacity={1} style={[styles.notifCard, { backgroundColor: colors.card, borderColor: colors.line }]} onPress={() => {}}>
           <View style={styles.notifHead}>
-            <Text style={styles.notifTitle}>🔔 Notifications ({unread} unread)</Text>
+            <Text style={[styles.notifTitle, { color: colors.ink }]}>🔔 Notifications ({unread} unread)</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               {unread > 0 ? (
                 <AppButton title="Mark all read" small variant="ghost" onPress={() => markNotificationRead()} />
@@ -81,14 +91,18 @@ export const NotificationsModal: React.FC<{ visible: boolean; onClose: () => voi
                 key={n.id}
                 activeOpacity={0.85}
                 onPress={() => markNotificationRead(n.id)}
-                style={[styles.nitem, n.unread && styles.nitemUnread]}
+                style={[
+                  styles.nitem,
+                  { backgroundColor: colors.surfaceMuted, borderLeftColor: colors.inkDark },
+                  n.unread && { backgroundColor: colors.amberNoteBg, borderLeftColor: colors.red },
+                ]}
               >
                 <View style={styles.nitemTop}>
                   <Tag label={n.type} />
-                  <Text style={styles.ntime}>{formatTime(n.time)}</Text>
+                  <Text style={[styles.ntime, { color: colors.muted }]}>{formatTime(n.time)}</Text>
                 </View>
-                <Text style={styles.ntitle}>{n.title}</Text>
-                <Text style={styles.nbody}>{n.body}</Text>
+                <Text style={[styles.ntitle, { color: colors.ink }]}>{n.title}</Text>
+                <Text style={[styles.nbody, { color: colors.muted }]}>{n.body}</Text>
                 <View style={{ alignItems: 'flex-end', marginTop: 8 }}>
                   <AppButton
                     title="Okay"
@@ -108,6 +122,7 @@ export const NotificationsModal: React.FC<{ visible: boolean; onClose: () => voi
 
 export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => void }> = ({ visible, onClose }) => {
   const { data, studentScreen, setStudentScreen, setSelectedMod, setLastCreatedReportId, logout } = useApp();
+  const { colors } = useThemeUI();
   const insets = useSafeAreaInsets();
   const user = (data.user as StudentUser) || { name: 'Student', year: '', college: data.college.name, photo: null };
 
@@ -124,25 +139,35 @@ export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => voi
     { key: 'aid', icon: '🩹', label: 'First Aid Guide' },
     { key: 'care', icon: '📞', label: 'Helplines' },
     { key: 'profile', icon: '👤', label: 'Student Profile' },
+    { key: 'settings', icon: '⚙️', label: 'Settings' },
   ];
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.drawerBg}>
-        <View style={[styles.drawerPanel, { paddingTop: Math.max(20, insets.top + 12), paddingBottom: Math.max(16, insets.bottom + 8) }]}>
+        <View
+          style={[
+            styles.drawerPanel,
+            {
+              backgroundColor: colors.card,
+              paddingTop: Math.max(20, insets.top + 12),
+              paddingBottom: Math.max(16, insets.bottom + 8),
+            },
+          ]}
+        >
           <View style={styles.drawerTop}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
               <Avatar name={user.name} photo={user.photo} size="sm" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.drawerName} numberOfLines={1}>{user.name}</Text>
-                <Text style={styles.drawerYear}>{user.year || 'Student'}</Text>
+                <Text style={[styles.drawerName, { color: colors.ink }]} numberOfLines={1}>{user.name}</Text>
+                <Text style={[styles.drawerYear, { color: colors.muted }]}>{user.year || 'Student'}</Text>
               </View>
             </View>
-            <TouchableOpacity onPress={onClose} style={[styles.iconBtn, { width: 34, height: 34 }]}>
-              <Text style={{ fontSize: 15, color: COLORS.ink }}>✕</Text>
+            <TouchableOpacity onPress={onClose} style={[styles.iconBtn, { width: 34, height: 34, backgroundColor: colors.surfaceMuted, borderColor: colors.line }]}>
+              <Text style={{ fontSize: 15, color: colors.ink }}>✕</Text>
             </TouchableOpacity>
           </View>
-          <Text style={styles.drawerCollege}>{user.college || data.college.name}</Text>
+          <Text style={[styles.drawerCollege, { color: colors.muted, borderBottomColor: colors.line }]}>{user.college || data.college.name}</Text>
 
           <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
             {links.map((item) => {
@@ -150,7 +175,7 @@ export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => voi
               return (
                 <TouchableOpacity
                   key={item.key}
-                  style={[styles.drawerLink, active && styles.drawerLinkActive]}
+                  style={[styles.drawerLink, active && { backgroundColor: colors.bgSoft }]}
                   onPress={() => {
                     onClose();
                     if (item.key === 'quickReport') {
@@ -164,7 +189,7 @@ export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => voi
                   }}
                 >
                   <Text style={{ fontSize: 17 }}>{item.icon}</Text>
-                  <Text style={[styles.drawerLinkTxt, active && { color: COLORS.primary }]}>{item.label}</Text>
+                  <Text style={[styles.drawerLinkTxt, { color: active ? colors.primary : colors.ink }]}>{item.label}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -191,6 +216,7 @@ export const StudentDrawerModal: React.FC<{ visible: boolean; onClose: () => voi
 
 export const StudentBottomNav: React.FC = () => {
   const { studentScreen, setStudentScreen, setLastCreatedReportId } = useApp();
+  const { colors } = useThemeUI();
   const insets = useSafeAreaInsets();
 
   const items: Array<{ key: StudentScreen; icon: string; label: string; isSos?: boolean }> = [
@@ -203,7 +229,7 @@ export const StudentBottomNav: React.FC = () => {
 
   return (
     <View style={[styles.navOuter, { bottom: Math.max(10, insets.bottom + 6) }]}>
-      <View style={styles.navBar}>
+      <View style={[styles.navBar, { backgroundColor: colors.card, borderColor: colors.line }]}>
         {items.map((item) => {
           const active = studentScreen === item.key;
           if (item.isSos) {

@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { QuestionPaper, StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { SUPABASE_PUBLISHABLE_KEY } from '../../services/api';
@@ -24,7 +24,7 @@ import {
   inferBranchFromDepartment,
   inferSemesterFromYear,
 } from '../../components/SmartLibViewerModal';
-import { Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
+import { Card, GradientBox, SectionLabel, Tag, useThemeUI } from '../../components/UI';
 
 export const QuestionPapersScreen: React.FC<{
   onOpenMenu: () => void;
@@ -35,6 +35,8 @@ export const QuestionPapersScreen: React.FC<{
     downloadQuestionPaper,
     flagPaperSpam,
   } = useApp();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const user: StudentUser | null =
     data.user && 'department' in data.user ? (data.user as StudentUser) : null;
 
@@ -320,7 +322,7 @@ export const QuestionPapersScreen: React.FC<{
 
 export const SmartLibScreen = QuestionPapersScreen;
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   scroll: { padding: 16, paddingBottom: 34 },
   hero: { padding: 18, marginBottom: 14 },
   heroBadge: {

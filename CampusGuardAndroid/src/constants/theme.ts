@@ -31,6 +31,45 @@ export const COLORS = {
   surfaceMuted: '#f7f7f5',
 };
 
+export type ThemePalette = typeof COLORS;
+
+export const DARK_COLORS: ThemePalette = {
+  bg: '#0b1120',
+  bgSoft: '#111a2e',
+  card: '#162033',
+  ink: '#f1f5f9',
+  inkDark: '#e2e8f0',
+  muted: '#94a3b8',
+  mutedAlt: '#9ca3af',
+  line: '#26344d',
+  lineAlt: '#1e293b',
+  primary: '#818cf8',
+  primaryDark: '#6366f1',
+  violet: '#a78bfa',
+  heroDark: '#0f172a',
+  heroMid: '#3730a3',
+  heroEnd: '#5b21b6',
+  red: '#f87171',
+  redBright: '#fb7185',
+  redDark: '#f43f5e',
+  redBg: '#3f151d',
+  redSoftBg: '#2e1218',
+  amber: '#fbbf24',
+  amberBg: '#3a2709',
+  amberNoteBg: '#2e1f08',
+  amberNoteBorder: '#78350f',
+  green: '#4ade80',
+  greenBright: '#34d399',
+  greenBg: '#0c3520',
+  greenSoftBg: '#0d2d1d',
+  slateBg: '#1e293b',
+  surfaceMuted: '#1a2438',
+};
+
+export function getThemeColors(darkMode: boolean): ThemePalette {
+  return darkMode ? DARK_COLORS : COLORS;
+}
+
 export const FONTS = {
   sans: 'Inter-Regular',
   sansMedium: 'Inter-Medium',

@@ -356,6 +356,78 @@ async function run() {
     assert.strictEqual(paperFlag.status, 200);
     assert.strictEqual(paperFlag.data.paper.spamReports, 1);
 
+    // 12. Coordinator leave verification, absent skip, student urgent reassign & read-only Admin Delegation
+    const stu2Login = await request(port, 'POST', '/api/auth/student/verify-otp', {
+      collegeCode: 'GFIT',
+      mobile: '9000000002',
+      sid: 'GF102',
+      otp: '1234',
+    });
+    assert.strictEqual(stu2Login.status, 200);
+    const student2Token = stu2Login.data.token;
+
+    const coordToken = goodCoord.data.token;
+    const coordStaffId = goodCoord.data.bootstrap.staffId;
+    const unverifiedLeave = await request(port, 'POST', '/api/coordinator/leave', { onLeave: true, days: 2 }, coordToken);
+    assert.strictEqual(unverifiedLeave.status, 403);
+
+    const adminApproveLeave = await request(
+      port,
+      'POST',
+      `/api/admin/staff/${coordStaffId}/leave`,
+      { leaveApproved: true, onLeave: true, days: 2, leaveReason: 'Medical leave letter #14' },
+      gfitAdminToken
+    );
+    assert.strictEqual(adminApproveLeave.status, 200);
+    const approvedStaff = adminApproveLeave.data.staff.find((s) => s.id === coordStaffId);
+    assert.strictEqual(approvedStaff.onLeave, true);
+    assert.strictEqual(approvedStaff.leaveApproved, true);
+
+    // New Green Wing low-priority report by Diya (GF102) should skip absent GF-H1 and assign to active colleague GF-H2
+    const skipAbsentRep = await request(
+      port,
+      'POST',
+      '/api/reports',
+      { mod: 'green', type: 'Water leakage', text: 'Tap leaking behind Hostel B washroom area', loc: 'Hostel B' },
+      student2Token
+    );
+    assert.strictEqual(skipAbsentRep.status, 201);
+    assert.strictEqual(skipAbsentRep.data.report.to, 'GF-H2');
+
+    // Now test student urgent reassignment on a paused report held by GF-H1 (R1001)
+    const urgentReassign = await request(
+      port,
+      'POST',
+      '/api/reports/R1001/request-reassign',
+      {},
+      studentToken
+    );
+    assert.strictEqual(urgentReassign.status, 200);
+    assert.strictEqual(urgentReassign.data.report.urgentReassignRequested, true);
+    assert.strictEqual(urgentReassign.data.reassignedTo.id, 'GF-H2');
+
+    // Assign GF-H1 as 1-day Read-Only Temp Admin
+    const delSet = await request(
+      port,
+      'POST',
+      '/api/admin/delegation',
+      { active: true, staffId: coordStaffId, allowedFeatures: ['overview', 'reports', 'history'], days: 1 },
+      gfitAdminToken
+    );
+    assert.strictEqual(delSet.status, 200);
+    assert.strictEqual(delSet.data.adminDelegation.active, true);
+
+    const tempCsv = await request(port, 'GET', '/api/admin/export-csv', null, coordToken);
+    assert.strictEqual(tempCsv.status, 200);
+    assert.ok(String(tempCsv.data.csv).includes('id,wing,issue'));
+
+    const tempMutBlocked = await request(port, 'POST', '/api/admin/rebalance', {}, coordToken);
+    assert.strictEqual(tempMutBlocked.status, 403);
+
+    // Cleanup leave & delegation
+    await request(port, 'POST', `/api/admin/staff/${coordStaffId}/leave`, { leaveApproved: false, onLeave: false }, gfitAdminToken);
+    await request(port, 'POST', '/api/admin/delegation', { active: false }, gfitAdminToken);
+
     console.log('All CampusGuard Backend API tests passed!');
   } finally {
     server.close();

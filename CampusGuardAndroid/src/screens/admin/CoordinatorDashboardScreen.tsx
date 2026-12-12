@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, FONTS, WING_COLORS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette, WING_COLORS } from '../../constants/theme';
 import {
   COLLEGE_NAME,
   TYPE_ICONS,
@@ -12,10 +12,12 @@ import {
 import { CoordPane, Report, StaffMember } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
-import { AppButton, Avatar, Card, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
+import { AppButton, Avatar, Card, SectionLabel, Tag, useAutoScrollFocusedInput, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
 import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
 import { ActivityHistoryView } from '../../components/ActivityHistoryView';
+import { SettingsContentPanel } from '../../components/SettingsScreen';
+import { AdminDashboardScreen } from './AdminDashboardScreen';
 
 export const CoordinatorDashboardScreen: React.FC = () => {
   const {
@@ -33,10 +35,16 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     resolveSos,
     refreshBootstrap,
     showToast,
+    themeColors,
+    toggleCoordinatorLeave,
   } = useApp();
 
   const insets = useSafeAreaInsets();
   const kbHeight = useKeyboardHeight();
+  const scrollRef = useRef<any>(null);
+  const scrollYRef = useRef(0);
+  const scrollFocusedIntoView = useAutoScrollFocusedInput(scrollRef, scrollYRef, kbHeight);
+  const styles = React.useMemo(() => makeStyles(themeColors), [themeColors]);
   const [refreshing, setRefreshing] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const me: StaffMember =
@@ -52,9 +60,24 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     };
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tempAdminView, setTempAdminView] = useState(false);
+  const [leaveDays, setLeaveDays] = useState(1);
+  const [leaveReasonDraft, setLeaveReasonDraft] = useState('');
   const [kfilter, setKfilter] = useState<'all' | 'open' | 'high' | 'review' | 'esc' | 'solved'>('all');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [anonDrafts, setAnonDrafts] = useState<Record<string, string>>({});
+
+  const activeDelegation =
+    data.adminDelegation &&
+    data.adminDelegation.active &&
+    (!data.adminDelegation.expiresAt || data.adminDelegation.expiresAt > Date.now())
+      ? data.adminDelegation
+      : null;
+  const isDelegatedTempAdmin = Boolean(activeDelegation && activeDelegation.staffId === me.id);
+
+  if (tempAdminView && isDelegatedTempAdmin) {
+    return <AdminDashboardScreen onExitTempAdmin={() => setTempAdminView(false)} />;
+  }
 
   const mine = data.reports.filter((r) => (r.assignedIds?.includes(me.id) || r.to === me.id) && !r.isSpam);
   const unreadNotifs = (data.notifications || []).filter((n) => n.unread).length;
@@ -80,6 +103,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
     ...(me.sos ? [{ key: 'alerts' as CoordPane, icon: '🚨', label: 'SOS Alerts', badge: actSos }] : []),
     { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
     { key: 'me', icon: '🪪', label: 'Coordinator Profile' },
+    { key: 'settings', icon: '⚙️', label: 'Settings' },
   ];
 
   const renderCaseCard = (r: Report) => {
@@ -294,10 +318,18 @@ export const CoordinatorDashboardScreen: React.FC = () => {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    <View style={{ flex: 1, backgroundColor: themeColors.bg }}>
       <ScrollView
+        ref={scrollRef}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        onTouchEnd={() => {
+          if (kbHeight > 0) setTimeout(scrollFocusedIntoView, 140);
+        }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[themeColors.primary]} />}
         contentContainerStyle={{
           padding: 14,
           paddingTop: Math.max(14, insets.top + 8),
@@ -313,7 +345,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.coordTitle} numberOfLines={1}>{me.n}</Text>
               <Text style={styles.muted} numberOfLines={1}>
-                {activePaneLabel} · ID {me.cid}
+                {activePaneLabel} · ID {me.cid}{me.onLeave ? ' · 🏖️ On Leave' : ''}
               </Text>
             </View>
           </View>
@@ -329,6 +361,23 @@ export const CoordinatorDashboardScreen: React.FC = () => {
             <AppButton title="Log Out" small variant="ghost" onPress={logout} />
           </View>
         </View>
+
+        {isDelegatedTempAdmin ? (
+          <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.primary, backgroundColor: '#eef2ff' }}>
+            <View style={[styles.rowBetween, { gap: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
+                  🛡️ 1-Day Acting Temporary Admin Assigned
+                </Text>
+                <Text style={styles.muted}>
+                  Admin delegated read-only &amp; .CSV export access until{' '}
+                  {new Date(activeDelegation!.expiresAt).toLocaleString()}.
+                </Text>
+              </View>
+              <AppButton title="Open Admin View" small onPress={() => setTempAdminView(true)} />
+            </View>
+          </Card>
+        ) : null}
 
         {coordPane === 'done' ? (
           done.length ? (
@@ -379,29 +428,107 @@ export const CoordinatorDashboardScreen: React.FC = () => {
           </Card>
         ) : coordPane === 'history' ? (
           <ActivityHistoryView viewerRole="coordinator" />
+        ) : coordPane === 'settings' ? (
+          <SettingsContentPanel
+            onOpenHistory={() => setCoordPane('history')}
+            onOpenProfile={() => setCoordPane('me')}
+          />
         ) : coordPane === 'smartlib' ? (
           <SmartLibManagerPanel />
         ) : coordPane === 'me' ? (
-          <Card>
-            <Text style={styles.eb}>COORDINATOR PROFILE</Text>
-            <Text style={styles.coordTitle}>{me.n}</Text>
-            <Text style={[styles.muted, { marginBottom: 12 }]}>
-              {me.r} · {data.wings[me.m]?.n || me.m} · {COLLEGE_NAME}
-            </Text>
-            {[
-              ['Coordinator ID', me.cid],
-              ['College Code', data.college.code],
-              ['Registered Mobile', formatPhone(me.ph)],
-              ['Total Assigned Cases', String(mine.length)],
-            ].map(([k, v], i, arr) => (
-              <View key={k} style={[styles.profRow, i === arr.length - 1 && { borderBottomWidth: 0 }]}>
-                <Text style={styles.muted}>{k}</Text>
-                <Text style={{ fontFamily: FONTS.sansBold, color: COLORS.ink }}>{v}</Text>
+          <View>
+            <Card>
+              <Text style={styles.eb}>COORDINATOR PROFILE</Text>
+              <Text style={styles.coordTitle}>{me.n}</Text>
+              <Text style={[styles.muted, { marginBottom: 12 }]}>
+                {me.r} · {data.wings[me.m]?.n || me.m} · {COLLEGE_NAME}
+              </Text>
+              {[
+                ['Coordinator ID', me.cid],
+                ['College Code', data.college.code],
+                ['Registered Mobile', formatPhone(me.ph)],
+                ['Total Assigned Cases', String(mine.length)],
+              ].map(([k, v], i, arr) => (
+                <View key={k} style={[styles.profRow, i === arr.length - 1 && { borderBottomWidth: 0 }]}>
+                  <Text style={styles.muted}>{k}</Text>
+                  <Text style={{ fontFamily: FONTS.sansBold, color: COLORS.ink }}>{v}</Text>
+                </View>
+              ))}
+            </Card>
+
+            <Card style={{ borderLeftWidth: 5, borderLeftColor: me.onLeave ? COLORS.amber : COLORS.green }}>
+              <View style={[styles.rowBetween, { marginBottom: 6 }]}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 15, color: COLORS.ink }}>
+                  🏖️ Absent / Leave Status
+                </Text>
+                <Tag
+                  label={me.onLeave ? 'Absent (On Leave)' : 'Active'}
+                  tone={me.onLeave ? 'Medium' : 'Low'}
+                />
               </View>
-            ))}
-          </Card>
+              <Text style={[styles.muted, { marginBottom: 8 }]}>
+                {me.onLeave
+                  ? `You are on leave${me.leaveUntil ? ` until ${new Date(me.leaveUntil).toLocaleDateString()}` : ''}. New cases skip you automatically and revert once the days end.`
+                  : me.leaveApproved
+                    ? 'Admin has verified your leave letter. You may toggle Absent mode for approved days below.'
+                    : 'To prevent fake absences, Admin must first verify your leave letter under Teams & Rules before Absent mode can be turned on.'}
+              </Text>
+              {!me.onLeave ? (
+                <>
+                  <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {[1, 2, 3, 5, 7].map((d) => (
+                      <TouchableOpacity
+                        key={d}
+                        onPress={() => setLeaveDays(d)}
+                        style={[styles.chip, leaveDays === d && styles.chipOn]}
+                      >
+                        <Text style={[styles.chipTxt, leaveDays === d && { color: '#fff' }]}>
+                          {d} Day{d > 1 ? 's' : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput
+                    style={[styles.chip, { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10, color: COLORS.ink }]}
+                    value={leaveReasonDraft}
+                    onChangeText={setLeaveReasonDraft}
+                    placeholder="Reason / leave letter note (optional)"
+                    placeholderTextColor="#9ca3af"
+                  />
+                  <AppButton
+                    title={`🏖️ Enable Absent Mode (${leaveDays}d)`}
+                    small
+                    onPress={() => toggleCoordinatorLeave(true, leaveDays, leaveReasonDraft)}
+                  />
+                </>
+              ) : (
+                <AppButton
+                  title="✓ I Am Back — Disable Absent Mode"
+                  small
+                  variant="ok"
+                  onPress={() => toggleCoordinatorLeave(false)}
+                />
+              )}
+            </Card>
+          </View>
         ) : (
           <>
+            {me.onLeave ? (
+              <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.amber, backgroundColor: '#fffbeb' }}>
+                <View style={[styles.rowBetween, { gap: 8 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
+                      🏖️ Absent Mode Active
+                    </Text>
+                    <Text style={styles.muted}>
+                      New reports skip you until{' '}
+                      {me.leaveUntil ? new Date(me.leaveUntil).toLocaleDateString() : 'your return'}.
+                    </Text>
+                  </View>
+                  <AppButton title="Return Active" small onPress={() => toggleCoordinatorLeave(false)} />
+                </View>
+              </Card>
+            ) : null}
             <View style={styles.kpiGrid}>
               {[
                 ['Assigned Open', open.length, COLORS.inkDark],
@@ -523,7 +650,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   topHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

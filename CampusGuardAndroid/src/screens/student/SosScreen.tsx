@@ -8,12 +8,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { formatPhone, formatTime } from '../../constants/campusData';
 import { StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation } from '../../native/CampusNative';
-import { AppButton, Card, GradientBox } from '../../components/UI';
+import { AppButton, Card, GradientBox, useThemeUI } from '../../components/UI';
 import { requestSosPermissions } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
 
@@ -34,6 +34,8 @@ export const SosScreen: React.FC<{
   } = useApp();
 
   const user = (data.user as StudentUser) || { name: 'Student' };
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const [name, setName] = useState('');
   const [rel, setRel] = useState('Parent');
   const [phone, setPhone] = useState('');
@@ -340,7 +342,7 @@ export const SosScreen: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   introCard: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -4,6 +4,41 @@ This document records every change made to the **CampusGuard** platform (`Campus
 
 ---
 
+## v1.0.5-ota5 (Live Cloud OTA #5) — Offline Report Auto-Sync & Delete, 1-Day Admin Impersonate Delegation & Verified Coordinator Leave
+**Date:** 2026-12-10  
+**OTA Version:** `ota_version_code 5` (`min_binary_version 4`, `max_binary_version 6`)  
+**Live Supabase Edge Function:** `campusguard-api` (Version 11)
+
+### What Changed
+- **Offline Report Outbox (Save Offline → Auto-Send → Delete Local Copy Immediately) (`AppContext.tsx`, `MyReportsScreen.tsx`, `types/index.ts`):**
+  - Reports submitted while offline are stored cleanly in an AsyncStorage outbox (`campusguard.offline_report_outbox.v1`) and shown with an `Offline Draft — Pending Upload` banner.
+  - As soon as the phone reconnects to internet (on 4s sync tick, pull-to-refresh, or app resume), `flushOfflineReportOutbox()` automatically posts each queued report to `POST /reports`, **immediately deletes the local outbox entry and temporary draft from phone storage**, replaces it with the server report, and pops a confirmation notification.
+- **Admin Testing Panel, 1-Day Temporary Admin Delegation & Read-Only Impersonate Mode (`AdminDashboardScreen.tsx`, `AdminPanels.tsx`, `SmartLibManagerPanel.tsx`, `index.ts`, `admin.js`, `schema.sql`):**
+  - Added **Testing & Proxy (`testing`)** panel in Admin Navigation Drawer and Supabase `public.admin_delegations`.
+  - When Admin is away for a day, they can select any coordinator as **1-Day Acting Temporary Admin**, toggle checkboxes for **which Admin sections they can see**, and preview the exact view via **`🎭 Impersonate Temp View`**.
+  - Enforced **strict Read-Only mode** in both UI and backend (`HTTP 403` on mutations): Acting Temporary Admin can only view the enabled Admin pages and download the `.csv` report file (`GET /admin/export-csv`).
+- **Verified Coordinator Absent / Multi-Day Leave, Auto-Expiry & Student Urgent Reassignment (`CoordinatorDashboardScreen.tsx`, `AdminPanels.tsx`, `MyReportsScreen.tsx`, `index.ts`, `student.js`, `reports.js`, `db.js`):**
+  - Added `on_leave`, `leave_approved`, `leave_until`, `leave_reason` on `public.staff` and `paused_on_leave`, `urgent_reassign_requested` on `public.reports`.
+  - **Leave-Letter Verification (`AdminTeamPanel` & `POST /admin/staff/:id/leave`):** Admin maintains the Verified On-Leave Coordinator list from leave letters for `N` days, preventing coordinators from faking absence. Coordinators cannot turn on Absent mode (`403`) unless Admin verified their leave.
+  - **Auto-Skip & Auto-Expiry:** New reports skip absent coordinators during auto-assignment, and coordinator absence automatically disables once the approved days end (`clearExpiredLeavesAndDelegations`).
+  - **Paused Report Notice & Urgent Student Reassignment (`POST /reports/:id/request-reassign`):** Affected students receive a **`⏸️ Coordinator On Leave`** notification and see a paused notice on their report in **My Reports**, with an **`⚡ Request Urgent Reassignment`** button that immediately routes the case to another active wing coordinator (or alerts Admin urgently if all wing staff are away).
+
+---
+
+## v1.0.5-ota4 (Live Cloud OTA #4) — Settings Page, Dark/Light Theme, Auto-Scroll Keyboard & Clean Notifications
+**Date:** 2026-12-10  
+**OTA Version:** `ota_version_code 4` (`min_binary_version 4`, `max_binary_version 6`)
+
+### What Changed
+- **Automatic Keyboard Auto-Scrolling (`UI.tsx`, `App.tsx`, `LandingAuthScreen.tsx`, `CoordinatorDashboardScreen.tsx`, `AdminDashboardScreen.tsx`):** Added `useAutoScrollFocusedInput` measuring any active `TextInput` against keyboard height so tapping OTP, Description, or form bars automatically scrolls them cleanly above the keyboard.
+- **Dark Mode & Light Mode Shifter + Full Settings Page (`SettingsScreen.tsx`, `theme.ts`, `UI.tsx`):** Added persisted Light/Dark theme switching (`campusguard.dark_mode`) across all screens/components plus a complete Settings screen (Theme Shifter, Version Info, Live Cloud Updates, Sync Now, Safety/Location/Notification toggles, Permissions, History/Profile shortcuts, Cache clear, Log Out) in Student, Coordinator, and Admin drawers and Login settings.
+- **Notification Cleanup, CSV Download Alert & Internet-Loss Alert (`AppContext.tsx`, `AdminPanels.tsx`, `CampusNativeModule.kt`, `LiveLocationService.kt`):**
+  - Fired a real Android notification when Admin downloads a `.csv` report file (`✅ CSV File Downloaded`).
+  - Removed confusing raw GPS coordinates and internal codes from live location/SOS notifications in favor of plain human messages.
+  - Added `LiveLocationService.kt` (Android Foreground Service, pending next APK build when requested) + ongoing notification support (`showOngoingNotification`, `cancelNotification`) so live location stays pinned non-removably like WhatsApp while active, pauses with a **`⚠️ Live Location Paused — No Internet`** alert when connectivity drops, and resumes cleanly when online.
+
+---
+
 ## v1.0.5-ota3 (Live Cloud OTA #3) — Fixed Post-OTA GitHub 404 Popup
 **Date:** 2026-12-09  
 **OTA Version:** `ota_version_code 3` (`min_binary_version 4`, `max_binary_version 6`)

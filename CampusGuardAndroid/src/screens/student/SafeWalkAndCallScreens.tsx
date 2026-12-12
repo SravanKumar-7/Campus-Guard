@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { COLLEGE_NAME, formatPhone, formatTime, mmss } from '../../constants/campusData';
 import { useApp } from '../../context/AppContext';
 import { openWhatsApp } from '../../native/CampusNative';
-import { AppButton, Card, GradientBox, Tag } from '../../components/UI';
+import { AppButton, Card, GradientBox, Tag, useThemeUI } from '../../components/UI';
 import { StudentHeader } from '../../components/StudentChrome';
+
+const useSafeStyles = () => {
+  const { colors } = useThemeUI();
+  return React.useMemo(() => makeStyles(colors), [colors]);
+};
 
 export const SafeWalkScreen: React.FC<{
   onOpenMenu: () => void;
@@ -24,6 +29,7 @@ export const SafeWalkScreen: React.FC<{
     setStudentScreen,
     showToast,
   } = useApp();
+  const styles = useSafeStyles();
 
   const [selectedContact, setSelectedContact] = useState(data.contacts[0]?.name || '');
   const [customMin, setCustomMin] = useState('');
@@ -160,6 +166,7 @@ export const SafeCallScreen: React.FC<{
     deleteContact,
     showToast,
   } = useApp();
+  const styles = useSafeStyles();
 
   const [callerInput, setCallerInput] = useState(callCaller);
   const [customDelay, setCustomDelay] = useState('');
@@ -375,6 +382,7 @@ export const SafeCallScreen: React.FC<{
 
 export const SafeCallOverlay: React.FC = () => {
   const { callState, callCaller, callAlertFriends, data, callTalkSeconds, acceptSafeCall, endSafeCall } = useApp();
+  const styles = useSafeStyles();
   if (callState !== 'ring' && callState !== 'talk') return null;
 
   return (
@@ -418,7 +426,7 @@ export const SafeCallOverlay: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   muted: {
     fontFamily: FONTS.sans,
     fontSize: 13,

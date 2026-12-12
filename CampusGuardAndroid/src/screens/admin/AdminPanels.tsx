@@ -1,14 +1,20 @@
 import React, { useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { CAMPUSES, COLLEGE_NAME, LOCS, campusOf, formatPhone, formatTime } from '../../constants/campusData';
 import { useApp } from '../../context/AppContext';
-import { copyText, saveCsvFileToDownloads, shareCsvText } from '../../native/CampusNative';
-import { AppButton, Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
+import { copyText, saveCsvFileToDownloads, shareCsvText, showLocalNotification } from '../../native/CampusNative';
+import { AppButton, Card, GradientBox, SectionLabel, Tag, useThemeUI } from '../../components/UI';
+
+const useAdminPanelStyles = () => {
+  const { colors } = useThemeUI();
+  return React.useMemo(() => makeStyles(colors), [colors]);
+};
 
 export const AdminOverviewPanel: React.FC = () => {
   const { data } = useApp();
+  const styles = useAdminPanelStyles();
   const R = data.reports;
   const open = R.filter((r) => r.status !== 'Resolved');
   const res = R.filter((r) => r.status === 'Resolved');
@@ -249,6 +255,7 @@ export const AdminOverviewPanel: React.FC = () => {
 
 export const AdminCampusStatsPanel: React.FC = () => {
   const { data, setBlockFilter, setAdminPane } = useApp();
+  const styles = useAdminPanelStyles();
   const R = data.reports;
   const campuses = Object.entries(CAMPUSES).map(([name, blocks]) => {
     const rows = R.filter((r) => blocks.includes(r.loc));
@@ -338,7 +345,7 @@ export const AdminCampusStatsPanel: React.FC = () => {
   );
 };
 
-export const AdminReportsPanel: React.FC = () => {
+export const AdminReportsPanel: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const {
     data,
     blockFilter,
@@ -349,6 +356,7 @@ export const AdminReportsPanel: React.FC = () => {
     setPreviewPhoto,
     showToast,
   } = useApp();
+  const styles = useAdminPanelStyles();
 
   const [wingFilter, setWingFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'inprogress' | 'Received' | 'In review' | 'Resolved'>('all');
@@ -385,6 +393,11 @@ export const AdminReportsPanel: React.FC = () => {
       const msg = `Saved ${res.fileName} to ${res.folder}`;
       setSavedCsvNotice(msg);
       showToast(msg);
+      showLocalNotification(
+        '✅ CSV File Downloaded',
+        `Saved ${res.fileName} to your ${res.folder} folder.`,
+        false
+      );
       Alert.alert('CSV File Exported', `${msg}. Open your Files app → Downloads → CampusGuard to view or share the .csv file.`);
     } catch (err: any) {
       const errMsg = String(err?.message || '');
@@ -565,33 +578,42 @@ export const AdminReportsPanel: React.FC = () => {
               </View>
             ) : null}
 
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              <TouchableOpacity
-                style={styles.selectBox}
-                onPress={() => {
-                  setDraftAssignedIds(assignedList);
-                  setPickerTarget({ reportId: r.id, mode: 'staff' });
-                }}
-              >
-                <Text style={styles.selectLbl}>Coordinators ({assignedList.length})</Text>
-                <Text style={styles.selectVal} numberOfLines={1}>{assignedLabel} ▾</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.selectBox}
-                onPress={() => setPickerTarget({ reportId: r.id, mode: 'status' })}
-              >
-                <Text style={styles.selectLbl}>Status</Text>
-                <Text style={styles.selectVal}>{r.status} ▾</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
-              <AppButton
-                title={r.isSpam ? '✓ Not Spam' : '🚫 Mark Spam'}
-                small
-                variant={r.isSpam ? 'ok' : 'ghost'}
-                onPress={() => markReportSpam(r.id, !r.isSpam, r.isSpam ? undefined : 'Marked as spam by Admin')}
-              />
-            </View>
+            {!readOnly ? (
+              <>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  <TouchableOpacity
+                    style={styles.selectBox}
+                    onPress={() => {
+                      setDraftAssignedIds(assignedList);
+                      setPickerTarget({ reportId: r.id, mode: 'staff' });
+                    }}
+                  >
+                    <Text style={styles.selectLbl}>Coordinators ({assignedList.length})</Text>
+                    <Text style={styles.selectVal} numberOfLines={1}>{assignedLabel} ▾</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.selectBox}
+                    onPress={() => setPickerTarget({ reportId: r.id, mode: 'status' })}
+                  >
+                    <Text style={styles.selectLbl}>Status</Text>
+                    <Text style={styles.selectVal}>{r.status} ▾</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <AppButton
+                    title={r.isSpam ? '✓ Not Spam' : '🚫 Mark Spam'}
+                    small
+                    variant={r.isSpam ? 'ok' : 'ghost'}
+                    onPress={() => markReportSpam(r.id, !r.isSpam, r.isSpam ? undefined : 'Marked as spam by Admin')}
+                  />
+                </View>
+              </>
+            ) : (
+              <View style={{ marginTop: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={styles.muted}>Assigned: <Text style={styles.bold}>{assignedLabel}</Text></Text>
+                <Tag label="Read-Only" />
+              </View>
+            )}
           </Card>
         );
       })}
@@ -674,7 +696,8 @@ export const AdminReportsPanel: React.FC = () => {
 };
 
 export const AdminTeamPanel: React.FC = () => {
-  const { data, rebalanceCases, addCoordinator, removeCoordinator, addWing, setRoutingRule } = useApp();
+  const { data, rebalanceCases, addCoordinator, removeCoordinator, addWing, setRoutingRule, adminSetCoordinatorLeave } = useApp();
+  const styles = useAdminPanelStyles();
   const [name, setName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [ph, setPh] = useState('');
@@ -685,22 +708,122 @@ export const AdminTeamPanel: React.FC = () => {
   const [wingTypes, setWingTypes] = useState('');
 
   const [rulePickerKey, setRulePickerKey] = useState<string | null>(null);
+  const [leaveStaffId, setLeaveStaffId] = useState<string>('');
+  const [leaveDays, setLeaveDays] = useState<number>(1);
+  const [leaveReason, setLeaveReason] = useState<string>('Submitted leave letter to Admin office');
 
   const openCount = (id: string) =>
     data.reports.filter((r) => (r.assignedIds?.includes(id) || r.to === id) && r.status !== 'Resolved' && !r.isSpam).length;
   const wingEntries = Object.entries(data.wings);
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'AI Auto-Balance';
+  const selectedLeaveCoord = data.staff.find((s) => s.id === leaveStaffId) || data.staff[0];
+  const leaveList = data.staff.filter((s) => s.onLeave || s.leaveApproved);
 
   return (
     <View>
       <Card style={{ borderLeftWidth: 4, borderLeftColor: COLORS.inkDark }}>
         <Text style={styles.cardH3}>⚖️ AI Auto-Assignment &amp; Workload Balancer</Text>
         <Text style={[styles.muted, { marginVertical: 6 }]}>
-          New reports automatically route to the coordinator with the fewest open cases in that wing.
+          New reports automatically route to the active (non-absent) coordinator with the fewest open cases in that wing.
         </Text>
         <View style={{ alignSelf: 'flex-start' }}>
           <AppButton title="Rebalance Open Cases" small onPress={rebalanceCases} />
         </View>
+      </Card>
+
+      <Card style={{ borderLeftWidth: 4, borderLeftColor: COLORS.amber }}>
+        <View style={[styles.rowBetween, { marginBottom: 6 }]}>
+          <Text style={styles.cardH3}>📋 Coordinator Leave Verification List</Text>
+          <Tag label={`${leaveList.filter((s) => s.onLeave).length} Absent`} tone={leaveList.some((s) => s.onLeave) ? 'Medium' : 'Low'} />
+        </View>
+        <Text style={[styles.muted, { marginBottom: 10 }]}>
+          Update coordinators from verified leave letters so no coordinator can fake absence. Absent coordinators are skipped from new tasks and their active reports pause with a student Urgent Reassign option.
+        </Text>
+        {leaveList.length > 0 ? (
+          <View style={{ marginBottom: 10 }}>
+            {leaveList.map((s) => (
+              <View key={s.id} style={styles.teamRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bold}>
+                    {s.n} <Tag label={s.onLeave ? '🏖️ Absent Now' : '✓ Letter Verified'} tone={s.onLeave ? 'Medium' : 'Low'} />
+                  </Text>
+                  <Text style={styles.muted}>
+                    {s.leaveReason || 'Approved leave'}
+                    {s.leaveUntil ? ` · Until ${new Date(s.leaveUntil).toLocaleDateString()}` : ''}
+                  </Text>
+                </View>
+                <AppButton
+                  title="Mark Back / Clear"
+                  small
+                  variant="ghost"
+                  onPress={() => adminSetCoordinatorLeave(s.id, false, false)}
+                />
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <Text style={[styles.bold, { marginBottom: 6 }]}>Select Coordinator</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {data.staff.map((s) => {
+              const active = (selectedLeaveCoord?.id || '') === s.id;
+              return (
+                <TouchableOpacity
+                  key={s.id}
+                  onPress={() => setLeaveStaffId(s.id)}
+                  style={[styles.chip, active && styles.chipOn]}
+                >
+                  <Text style={[styles.chipTxt, active && { color: '#fff' }]}>
+                    {s.n} ({data.wings[s.m]?.n || s.m})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </ScrollView>
+
+        <Text style={[styles.bold, { marginBottom: 6 }]}>Leave Duration (auto-resumes after days end)</Text>
+        <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+          {[1, 2, 3, 5, 7].map((d) => (
+            <TouchableOpacity
+              key={d}
+              onPress={() => setLeaveDays(d)}
+              style={[styles.chip, leaveDays === d && styles.chipOn]}
+            >
+              <Text style={[styles.chipTxt, leaveDays === d && { color: '#fff' }]}>
+                {d} Day{d > 1 ? 's' : ''}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <TextInput
+          style={styles.input}
+          value={leaveReason}
+          onChangeText={setLeaveReason}
+          placeholder="Leave letter reference / reason"
+          placeholderTextColor="#9ca3af"
+        />
+        {selectedLeaveCoord ? (
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            <AppButton
+              title={`✓ Verify & Mark Absent (${leaveDays}d)`}
+              small
+              onPress={() =>
+                adminSetCoordinatorLeave(selectedLeaveCoord.id, true, true, leaveDays, leaveReason)
+              }
+            />
+            <AppButton
+              title="Pre-Approve Leave Letter"
+              small
+              variant="ghost"
+              onPress={() =>
+                adminSetCoordinatorLeave(selectedLeaveCoord.id, true, false, leaveDays, leaveReason)
+              }
+            />
+          </View>
+        ) : null}
       </Card>
 
       <SectionLabel text="1. Response Wings & Coordinators" />
@@ -726,6 +849,15 @@ export const AdminTeamPanel: React.FC = () => {
                     <Text style={styles.muted}>
                       Mobile: {formatPhone(s.ph)} · ID: {s.cid}
                     </Text>
+                    {s.onLeave ? (
+                      <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 11.5, color: COLORS.amber, marginTop: 2 }}>
+                        🏖️ On Leave{s.leaveUntil ? ` until ${new Date(s.leaveUntil).toLocaleDateString()}` : ''}
+                      </Text>
+                    ) : s.leaveApproved ? (
+                      <Text style={{ fontFamily: FONTS.sansSemiBold, fontSize: 11.5, color: COLORS.green, marginTop: 2 }}>
+                        ✓ Leave Letter Verified
+                      </Text>
+                    ) : null}
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Tag label={`${openCount(s.id)} open`} />
@@ -849,7 +981,7 @@ export const AdminTeamPanel: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',

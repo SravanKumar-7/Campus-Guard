@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, FONTS } from '../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../constants/theme';
 import { QuestionPaper } from '../types';
 import { useApp } from '../context/AppContext';
 import { pickSmartLibDocument } from '../native/CampusNative';
@@ -23,9 +23,9 @@ import {
   formatFileSize,
   getDocTypeStyle,
 } from './SmartLibViewerModal';
-import { AppButton, Card, SectionLabel, Tag, useKeyboardHeight } from './UI';
+import { AppButton, Card, SectionLabel, Tag, useKeyboardHeight, useThemeUI } from './UI';
 
-export const SmartLibManagerPanel: React.FC = () => {
+export const SmartLibManagerPanel: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const {
     data,
     uploadQuestionPaper,
@@ -34,6 +34,8 @@ export const SmartLibManagerPanel: React.FC = () => {
   } = useApp();
 
   const kbHeight = useKeyboardHeight();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const [branchFilter, setBranchFilter] = useState('All');
   const [semFilter, setSemFilter] = useState('All');
   const [showUpload, setShowUpload] = useState(false);
@@ -141,7 +143,7 @@ export const SmartLibManagerPanel: React.FC = () => {
               Upload PQP, Model Papers, Notes PDFs, PPT slides, and Lab Manuals per Branch &amp; Semester. Students can view &amp; download directly inside the app.
             </Text>
           </View>
-          <AppButton title="+ Upload" small onPress={() => setShowUpload(true)} />
+          {!readOnly ? <AppButton title="+ Upload" small onPress={() => setShowUpload(true)} /> : <Tag label="View & Download Only" />}
         </View>
       </Card>
 
@@ -206,12 +208,14 @@ export const SmartLibManagerPanel: React.FC = () => {
                   style={{ flex: 1 }}
                   onPress={() => setPreviewDoc(doc)}
                 />
-                <AppButton
-                  title="🗑️ Delete"
-                  small
-                  variant="ghost"
-                  onPress={() => confirmDelete(doc)}
-                />
+                {!readOnly ? (
+                  <AppButton
+                    title="🗑️ Delete"
+                    small
+                    variant="ghost"
+                    onPress={() => confirmDelete(doc)}
+                  />
+                ) : null}
               </View>
             </Card>
           );
@@ -345,7 +349,7 @@ export const SmartLibManagerPanel: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   headerCard: { marginBottom: 12, borderLeftWidth: 5, borderLeftColor: '#0f766e' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },

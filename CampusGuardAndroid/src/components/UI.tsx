@@ -1,18 +1,67 @@
 import React from 'react';
 import {
+  Dimensions,
   Image,
   Keyboard,
   LayoutChangeEvent,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   ViewStyle,
   StyleProp,
 } from 'react-native';
+import Svg, { Defs, LinearGradient as SvgGradient, Rect, Stop } from 'react-native-svg';
+import { COLORS, DARK_COLORS, FONTS, ThemePalette } from '../constants/theme';
+
+export const ThemeUIContext = React.createContext<{ darkMode: boolean; colors: ThemePalette }>({
+  darkMode: false,
+  colors: COLORS,
+});
+
+export function useThemeUI() {
+  return React.useContext(ThemeUIContext);
+}
+
+export function useAutoScrollFocusedInput(
+  scrollRef: React.RefObject<any>,
+  scrollYRef: React.MutableRefObject<number>,
+  kbHeight: number
+): () => void {
+  const scrollFocusedIntoView = React.useCallback(() => {
+    if (kbHeight <= 0 || !scrollRef.current) return;
+    const focused = (TextInput as any)?.State?.currentlyFocusedInput?.();
+    if (!focused?.measureInWindow) return;
+    const winH = Dimensions.get('window').height;
+    focused.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+      const safeBottom = winH - kbHeight - 26;
+      if (y + h > safeBottom) {
+        const nextY = Math.max(0, (scrollYRef.current || 0) + (y + h - safeBottom));
+        scrollRef.current?.scrollTo({ y: nextY, animated: true });
+      } else if (y < 70 && (scrollYRef.current || 0) > 0) {
+        const nextY = Math.max(0, (scrollYRef.current || 0) - (80 - y));
+        scrollRef.current?.scrollTo({ y: nextY, animated: true });
+      }
+    });
+  }, [kbHeight, scrollRef, scrollYRef]);
+
+  React.useEffect(() => {
+    if (kbHeight <= 0) return;
+    const t1 = setTimeout(scrollFocusedIntoView, 90);
+    const t2 = setTimeout(scrollFocusedIntoView, 260);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [kbHeight, scrollFocusedIntoView]);
+
+  return scrollFocusedIntoView;
+}
 
 export function useKeyboardHeight(): number {
   const [kbHeight, setKbHeight] = React.useState(0);
@@ -32,8 +81,6 @@ export function useKeyboardHeight(): number {
   }, []);
   return kbHeight;
 }
-import Svg, { Defs, LinearGradient as SvgGradient, Rect, Stop } from 'react-native-svg';
-import { COLORS, FONTS } from '../constants/theme';
 
 let nextGradSeq = 1;
 
@@ -104,29 +151,47 @@ export const GradientBox: React.FC<{
 export const Card: React.FC<{
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ children, style }) => <View style={[styles.card, style]}>{children}</View>;
+}> = ({ children, style }) => {
+  const { colors } = useThemeUI();
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.line },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+};
 
 export const Tag: React.FC<{
   label: string;
   tone?: 'default' | 'High' | 'Escalated' | 'Medium' | 'Low' | 'Resolved';
   style?: StyleProp<ViewStyle>;
 }> = ({ label, tone = 'default', style }) => {
+  const { darkMode, colors } = useThemeUI();
   const bg =
     tone === 'High' || tone === 'Escalated'
-      ? COLORS.redBg
+      ? colors.redBg
       : tone === 'Medium'
-        ? COLORS.amberBg
+        ? colors.amberBg
         : tone === 'Low' || tone === 'Resolved'
-          ? COLORS.greenBg
-          : '#f1f1ed';
+          ? colors.greenBg
+          : darkMode
+            ? DARK_COLORS.slateBg
+            : '#f1f1ed';
   const color =
     tone === 'High' || tone === 'Escalated'
-      ? COLORS.red
+      ? colors.red
       : tone === 'Medium'
-        ? COLORS.amber
+        ? colors.amber
         : tone === 'Low' || tone === 'Resolved'
-          ? COLORS.green
-          : '#374151';
+          ? colors.green
+          : darkMode
+            ? DARK_COLORS.inkDark
+            : '#374151';
 
   return (
     <View style={[styles.tag, { backgroundColor: bg }, style]}>
@@ -184,6 +249,7 @@ export const AppButton: React.FC<{
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }> = ({ title, onPress, variant = 'primary', small = false, disabled = false, style }) => {
+  const { darkMode, colors } = useThemeUI();
   const padV = small ? 9 : 13;
   const padH = small ? 13 : 16;
   const minH = small ? 36 : 46;
@@ -198,6 +264,8 @@ export const AppButton: React.FC<{
         style={[
           styles.ghostBtn,
           {
+            backgroundColor: darkMode ? colors.surfaceMuted : '#ffffff',
+            borderColor: colors.line,
             minHeight: minH,
             paddingVertical: padV,
             paddingHorizontal: padH,
@@ -207,7 +275,7 @@ export const AppButton: React.FC<{
           style,
         ]}
       >
-        <Text style={[styles.ghostBtnText, { fontSize }]}>{title}</Text>
+        <Text style={[styles.ghostBtnText, { color: darkMode ? colors.ink : '#34405e', fontSize }]}>{title}</Text>
       </TouchableOpacity>
     );
   }
@@ -251,26 +319,32 @@ export const SwitchRow: React.FC<{
   subtitle?: string;
   value: boolean;
   onValueChange: (val: boolean) => void;
-}> = ({ title, subtitle, value, onValueChange }) => (
-  <View style={styles.switchRow}>
-    <View style={{ flex: 1, paddingRight: 12 }}>
-      <Text style={styles.switchTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.switchSub}>{subtitle}</Text> : null}
+}> = ({ title, subtitle, value, onValueChange }) => {
+  const { darkMode, colors } = useThemeUI();
+  return (
+    <View style={[styles.switchRow, { borderBottomColor: colors.line }]}>
+      <View style={{ flex: 1, paddingRight: 12 }}>
+        <Text style={[styles.switchTitle, { color: colors.ink }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.switchSub, { color: colors.muted }]}>{subtitle}</Text> : null}
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        trackColor={{ false: darkMode ? '#334155' : '#d6d6cf', true: colors.primary }}
+        thumbColor="#ffffff"
+      />
     </View>
-    <Switch
-      value={value}
-      onValueChange={onValueChange}
-      trackColor={{ false: '#d6d6cf', true: COLORS.primary }}
-      thumbColor="#ffffff"
-    />
-  </View>
-);
+  );
+};
 
-export const SectionLabel: React.FC<{ text: string; style?: StyleProp<ViewStyle> }> = ({ text, style }) => (
-  <View style={[{ marginTop: 18, marginBottom: 8, paddingHorizontal: 2 }, style]}>
-    <Text style={styles.sectionLabel}>{text.toUpperCase()}</Text>
-  </View>
-);
+export const SectionLabel: React.FC<{ text: string; style?: StyleProp<ViewStyle> }> = ({ text, style }) => {
+  const { colors } = useThemeUI();
+  return (
+    <View style={[{ marginTop: 18, marginBottom: 8, paddingHorizontal: 2 }, style]}>
+      <Text style={[styles.sectionLabel, { color: colors.muted }]}>{text.toUpperCase()}</Text>
+    </View>
+  );
+};
 
 export const ToastBanner: React.FC<{ message: string | null }> = ({ message }) => {
   if (!message) return null;

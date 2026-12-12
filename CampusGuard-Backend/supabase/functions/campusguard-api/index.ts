@@ -265,6 +265,10 @@ const mapStaffPublic = (row: any) => ({
   ph: row.ph,
   cid: row.cid,
   sos: Boolean(row.sos),
+  onLeave: Boolean(row.on_leave),
+  leaveApproved: Boolean(row.leave_approved),
+  leaveUntil: row.leave_until ? Number(row.leave_until) : null,
+  leaveReason: row.leave_reason || '',
 });
 
 const mapWing = (row: any) => ({
@@ -308,6 +312,8 @@ const mapReport = (row: any, includePrivateReporter = true) => {
     clusterCount: row.cluster_count || 1,
     aiVerification: row.ai_verify_json || null,
     broadcastStatus: row.broadcast_status || 'NONE',
+    pausedOnLeave: Boolean(row.paused_on_leave),
+    urgentReassignRequested: Boolean(row.urgent_reassign_requested),
     log: Array.isArray(row.log_json) ? row.log_json : [],
     chat: Array.isArray(row.chat_json) ? row.chat_json : [],
   };
@@ -410,13 +416,137 @@ async function pushNotif(
   });
 }
 
+function isStaffAbsent(s: any, now = Date.now()): boolean {
+  if (!s?.on_leave) return false;
+  if (s.leave_until && Number(s.leave_until) <= now) return false;
+  return true;
+}
+
+async function clearExpiredLeavesAndDelegations(collegeCode: string) {
+  const now = Date.now();
+  const [{ data: leaveRows }, { data: delRow }] = await Promise.all([
+    supabase
+      .from('staff')
+      .select('id,n,leave_until')
+      .eq('college_code', collegeCode)
+      .eq('on_leave', true)
+      .not('leave_until', 'is', null)
+      .lte('leave_until', now),
+    supabase.from('admin_delegations').select('*').eq('college_code', collegeCode).maybeSingle(),
+  ]);
+
+  if (leaveRows && leaveRows.length) {
+    const expiredIds = leaveRows.map((x: any) => x.id);
+    await supabase
+      .from('staff')
+      .update({ on_leave: false, leave_approved: false, leave_until: null, leave_reason: '' })
+      .in('id', expiredIds);
+
+    const { data: pausedReps } = await supabase
+      .from('reports')
+      .select('*')
+      .eq('college_code', collegeCode)
+      .eq('paused_on_leave', true)
+      .neq('status', 'Resolved');
+    for (const r of pausedReps || []) {
+      const assigned = getAssignedIds(r);
+      if (assigned.some((id: string) => expiredIds.includes(id))) {
+        const log = [
+          ...(r.log_json || []),
+          { by: assigned[0] || 'system', t: 'Coordinator returned from leave — progress resumed.', time: now, st: r.status },
+        ];
+        await supabase.from('reports').update({ paused_on_leave: false, log_json: log }).eq('id', r.id);
+        await pushNotif(collegeCode, 'student', r.sid, 'Report Update', `Resumed: ${r.type} (${r.id})`, 'Your assigned coordinator is back on campus and progress has resumed.');
+      }
+    }
+  }
+
+  if (delRow?.active && Number(delRow.expires_at) > 0 && Number(delRow.expires_at) <= now) {
+    await supabase.from('admin_delegations').update({ active: false }).eq('college_code', collegeCode);
+  }
+}
+
+async function applyCoordinatorLeaveStatus(
+  collegeCode: string,
+  staffRow: any,
+  nextOnLeave: boolean,
+  nextApproved: boolean,
+  leaveUntil: number | null,
+  leaveReason: string
+) {
+  const now = Date.now();
+  await supabase
+    .from('staff')
+    .update({
+      on_leave: nextOnLeave,
+      leave_approved: nextApproved,
+      leave_until: leaveUntil,
+      leave_reason: leaveReason,
+    })
+    .eq('id', staffRow.id);
+
+  const { data: openReps } = await supabase
+    .from('reports')
+    .select('*')
+    .eq('college_code', collegeCode)
+    .neq('status', 'Resolved')
+    .eq('is_spam', false);
+
+  const affected = (openReps || []).filter((r: any) => getAssignedIds(r).includes(staffRow.id));
+  const untilLabel = leaveUntil ? new Date(leaveUntil).toLocaleDateString() : 'return';
+
+  for (const r of affected) {
+    if (nextOnLeave) {
+      const log = [
+        ...(r.log_json || []),
+        {
+          by: staffRow.id,
+          t: `Progress paused — ${staffRow.n} is on leave until ${untilLabel}. Request another coordinator in My Reports if urgent.`,
+          time: now,
+          st: 'Paused (On Leave)',
+        },
+      ];
+      await supabase.from('reports').update({ paused_on_leave: true, log_json: log }).eq('id', r.id);
+      await pushNotif(
+        collegeCode,
+        'student',
+        r.sid,
+        'Coordinator On Leave',
+        `⏸️ Coordinator On Leave (${r.type})`,
+        `${staffRow.n} is absent until ${untilLabel}. Your report progress is paused — open My Reports if you want an urgent coordinator reassignment.`
+      );
+    } else if (r.paused_on_leave) {
+      const log = [
+        ...(r.log_json || []),
+        {
+          by: staffRow.id,
+          t: `${staffRow.n} returned to campus — report progress resumed.`,
+          time: now,
+          st: r.status,
+        },
+      ];
+      await supabase.from('reports').update({ paused_on_leave: false, log_json: log }).eq('id', r.id);
+      await pushNotif(
+        collegeCode,
+        'student',
+        r.sid,
+        'Report Update',
+        `▶️ Coordinator Back (${r.type})`,
+        `${staffRow.n} is back on campus and progress on ${r.id} has resumed.`
+      );
+    }
+  }
+}
+
 async function autoAssignUnassigned(collegeCode: string, createNotes = true) {
+  const now = Date.now();
   const [{ data: unassigned }, { data: rulesRows }, { data: staffRows }, { data: allReps }] = await Promise.all([
     supabase.from('reports').select('*').eq('college_code', collegeCode).is('assigned_to', null),
     supabase.from('routing_rules').select('*').eq('college_code', collegeCode),
     supabase.from('staff').select('*').eq('college_code', collegeCode),
     supabase.from('reports').select('assigned_to,assigned_ids,status').eq('college_code', collegeCode),
   ]);
+  const staffById = new Map((staffRows || []).map((s: any) => [s.id, s]));
   const rulesMap = new Map(
     (rulesRows || []).map((r: any) => [
       r.rule_key.startsWith(`${collegeCode}|`) ? r.rule_key : `${collegeCode}|${r.rule_key}`,
@@ -432,26 +562,32 @@ async function autoAssignUnassigned(collegeCode: string, createNotes = true) {
     }
   }
   for (const r of unassigned || []) {
-    const team = (staffRows || []).filter((s: any) => s.m === r.mod);
-    team.sort(
+    const activeTeam = (staffRows || []).filter((s: any) => s.m === r.mod && !isStaffAbsent(s, now));
+    const fallbackTeam = (staffRows || []).filter((s: any) => s.m === r.mod);
+    const pool = activeTeam.length ? activeTeam : fallbackTeam;
+    pool.sort(
       (a: any, b: any) =>
         (openMap[a.id] || 0) - (openMap[b.id] || 0) || (totalMap[a.id] || 0) - (totalMap[b.id] || 0)
     );
     const ruleTarget = rulesMap.get(`${collegeCode}|${r.mod}|${r.type}`) || '';
+    const ruleStaff = ruleTarget ? staffById.get(ruleTarget) : null;
     const assignedIds: string[] = [];
-    if (ruleTarget) assignedIds.push(ruleTarget);
-    for (const cand of team) {
+    if (ruleTarget && ruleStaff && !isStaffAbsent(ruleStaff, now)) assignedIds.push(ruleTarget);
+    for (const cand of pool) {
       if (assignedIds.includes(cand.id)) continue;
-      // Assign 2 coordinators for High-priority / escalated cases, or 1 least-busy coordinator otherwise
       const limit = r.p === 'High' || r.escalated ? 2 : 1;
       if (assignedIds.length < limit) assignedIds.push(cand.id);
     }
     const primary = assignedIds[0] || 'none';
+    const allAbsent = activeTeam.length === 0 && fallbackTeam.length > 0;
     for (const sid of assignedIds) {
       openMap[sid] = (openMap[sid] || 0) + 1;
       totalMap[sid] = (totalMap[sid] || 0) + 1;
     }
-    await supabase.from('reports').update({ assigned_to: primary, assigned_ids: assignedIds }).eq('id', r.id);
+    await supabase
+      .from('reports')
+      .update({ assigned_to: primary, assigned_ids: assignedIds, paused_on_leave: allAbsent })
+      .eq('id', r.id);
     if (createNotes && assignedIds.length) {
       for (const sid of assignedIds) {
         await supabase.from('dispatch_notes').insert({
@@ -483,6 +619,7 @@ function filterNotifsForAuth(notifRows: any[], auth: AuthPayload) {
 
 async function getBootstrapPayload(auth: AuthPayload) {
   const collegeCode = (auth.collegeCode || 'GFIT').toUpperCase();
+  await clearExpiredLeavesAndDelegations(collegeCode);
   const [
     { data: wingsRows },
     { data: staffRows },
@@ -493,6 +630,7 @@ async function getBootstrapPayload(auth: AuthPayload) {
     { data: rideRows },
     { data: paperRows },
     { data: broadcastRows },
+    { data: delRow },
   ] = await Promise.all([
     supabase.from('wings').select('*'),
     supabase.from('staff').select('*').eq('college_code', collegeCode),
@@ -503,6 +641,7 @@ async function getBootstrapPayload(auth: AuthPayload) {
     supabase.from('ride_pools').select('*').eq('college_code', collegeCode).order('created_at', { ascending: false }).limit(50),
     supabase.from('question_papers').select('*').eq('college_code', collegeCode).order('created_at', { ascending: false }).limit(80),
     supabase.from('emergency_broadcasts').select('*').eq('college_code', collegeCode).order('created_at', { ascending: false }).limit(20),
+    supabase.from('admin_delegations').select('*').eq('college_code', collegeCode).maybeSingle(),
   ]);
 
   const wings = Object.fromEntries((wingsRows || []).map((w: any) => [w.key_name, mapWing(w)]));
@@ -573,12 +712,25 @@ async function getBootstrapPayload(auth: AuthPayload) {
   } else if (auth.role === 'coordinator' && auth.staffId) {
     const me = (staffRows || []).find((s: any) => s.id === auth.staffId);
     user = me ? mapStaffPublic(me) : null;
-    reports = allReps
-      .filter((r: any) => getAssignedIds(r).includes(auth.staffId!))
-      .map((r: any) => mapReport(r, false));
-    if (me?.sos) {
+    const isActingTempAdmin = Boolean(
+      delRow?.active && delRow.staff_id === auth.staffId && (!delRow.expires_at || Number(delRow.expires_at) > Date.now())
+    );
+    reports = isActingTempAdmin
+      ? allReps.map((r: any) => mapReport(r, false))
+      : allReps
+          .filter((r: any) => getAssignedIds(r).includes(auth.staffId!))
+          .map((r: any) => mapReport(r, false));
+    if (me?.sos || isActingTempAdmin) {
       const { data: sosRows } = await supabase.from('sos_alerts').select('*').eq('college_code', collegeCode).order('time', { ascending: false }).limit(50);
       sos = (sosRows || []).map(mapSos);
+    }
+    if (isActingTempAdmin) {
+      const [{ data: noteRows }, { data: ruleRows }] = await Promise.all([
+        supabase.from('dispatch_notes').select('id,to_staff,time,txt').eq('college_code', collegeCode).order('idx', { ascending: false }).limit(50),
+        supabase.from('routing_rules').select('rule_key,staff_id').eq('college_code', collegeCode),
+      ]);
+      notes = (noteRows || []).map((n: any) => ({ id: n.id, to: n.to_staff, time: Number(n.time), txt: n.txt }));
+      rules = Object.fromEntries((ruleRows || []).map((x: any) => [x.rule_key.replace(`${collegeCode}|`, ''), x.staff_id]));
     }
   } else if (auth.role === 'admin') {
     user = { role: 'admin', collegeCode: activeCollege.code, collegeName: activeCollege.name };
@@ -616,6 +768,16 @@ async function getBootstrapPayload(auth: AuthPayload) {
     ridePools: (rideRows || []).map(mapRidePool),
     questionPapers: (paperRows || []).map(mapQuestionPaper),
     emergencyBroadcasts: (broadcastRows || []).map(mapEmergencyBroadcast),
+    adminDelegation: delRow && delRow.active && (!delRow.expires_at || Number(delRow.expires_at) > Date.now())
+      ? {
+          active: true,
+          staffId: delRow.staff_id,
+          staffName: delRow.staff_name || '',
+          allowedFeatures: Array.isArray(delRow.allowed_features) ? delRow.allowed_features : ['overview', 'campus', 'reports', 'history'],
+          expiresAt: Number(delRow.expires_at),
+          createdAt: Number(delRow.created_at),
+        }
+      : null,
   };
 }
 
@@ -1387,7 +1549,168 @@ Deno.serve(async (req: Request) => {
       return json({ paper: mapQuestionPaper(upd) });
     }
 
-    if (path.startsWith('/admin/') && auth.role !== 'admin') return json({ error: 'Admin access required' }, 403);
+    if (method === 'POST' && path === '/coordinator/leave' && auth.role === 'coordinator' && auth.staffId) {
+      await clearExpiredLeavesAndDelegations(collegeCode);
+      const { data: me } = await supabase.from('staff').select('*').eq('id', auth.staffId).eq('college_code', collegeCode).maybeSingle();
+      if (!me) return json({ error: 'Coordinator profile not found' }, 404);
+      const nextOnLeave = Boolean(body.onLeave);
+      const now = Date.now();
+      if (nextOnLeave && !me.leave_approved) {
+        return json({ error: 'Leave letter verification required: Admin must add you to the On-Leave Verified list first.' }, 403);
+      }
+      const reqDays = Math.max(1, Math.min(30, parseInt(body.days, 10) || 1));
+      const maxUntil = me.leave_until ? Number(me.leave_until) : now + reqDays * 86400000;
+      const computedUntil = nextOnLeave ? Math.min(maxUntil, now + reqDays * 86400000) : null;
+      const reason = String(body.reason ?? me.leave_reason ?? 'Approved leave').trim();
+      await applyCoordinatorLeaveStatus(
+        collegeCode,
+        me,
+        nextOnLeave,
+        nextOnLeave ? Boolean(me.leave_approved) : false,
+        computedUntil,
+        nextOnLeave ? reason : ''
+      );
+      const { data: updatedStaff } = await supabase.from('staff').select('*').eq('id', me.id).single();
+      return json({ staffMember: mapStaffPublic(updatedStaff) });
+    }
+
+    const reqReassignMatch = path.match(/^\/reports\/([^/]+)\/request-reassign$/);
+    if (method === 'POST' && reqReassignMatch && auth.role === 'student') {
+      const repId = reqReassignMatch[1];
+      await clearExpiredLeavesAndDelegations(collegeCode);
+      const { data: row } = await supabase.from('reports').select('*').eq('id', repId).eq('college_code', collegeCode).maybeSingle();
+      if (!row) return json({ error: 'Report not found' }, 404);
+      const { data: staffRows } = await supabase.from('staff').select('*').eq('college_code', collegeCode);
+      const now = Date.now();
+      const activeWing = (staffRows || []).filter((s: any) => s.m === row.mod && !isStaffAbsent(s, now));
+      const noteText = String(body.reason || 'Student requested urgent action while assigned coordinator is absent.').trim();
+
+      if (activeWing.length > 0) {
+        const { data: openReps } = await supabase.from('reports').select('assigned_to,assigned_ids,status').eq('college_code', collegeCode).neq('status', 'Resolved');
+        const loadMap: Record<string, number> = {};
+        for (const r of openReps || []) {
+          for (const sid of getAssignedIds(r)) loadMap[sid] = (loadMap[sid] || 0) + 1;
+        }
+        activeWing.sort((a: any, b: any) => (loadMap[a.id] || 0) - (loadMap[b.id] || 0));
+        const nextCoord = activeWing[0];
+        const log = [
+          ...(row.log_json || []),
+          {
+            by: nextCoord.id,
+            t: `Urgent reassignment requested — assigned to ${nextCoord.n} because previous coordinator was on leave.`,
+            time: now,
+            st: 'In review',
+          },
+        ];
+        const { data: upd } = await supabase
+          .from('reports')
+          .update({
+            assigned_to: nextCoord.id,
+            assigned_ids: [nextCoord.id],
+            paused_on_leave: false,
+            urgent_reassign_requested: true,
+            status: row.status === 'Received' ? 'In review' : row.status,
+            log_json: log,
+          })
+          .eq('id', row.id)
+          .select('*')
+          .single();
+        await pushNotif(collegeCode, 'coordinator', nextCoord.id, 'Urgent Reassignment', `⚡ Urgent Case ${row.id}`, `Reassigned to you while wing colleague is on leave: ${noteText}`);
+        await pushNotif(collegeCode, 'admin', null, 'Urgent Reassignment', `⚡ Case ${row.id} Reassigned`, `Moved to ${nextCoord.n} upon urgent student request.`);
+        await pushNotif(collegeCode, 'student', row.sid, 'Report Update', `⚡ Assigned to ${nextCoord.n}`, `Your urgent request was processed — ${nextCoord.n} is now handling ${row.type}.`);
+        return json({ report: mapReport(upd, true), reassignedTo: mapStaffPublic(nextCoord) });
+      }
+
+      const log = [
+        ...(row.log_json || []),
+        { by: 'system', t: 'Student requested urgent coordinator reassignment — forwarded to Administration.', time: now, st: row.status },
+      ];
+      const { data: upd } = await supabase
+        .from('reports')
+        .update({ urgent_reassign_requested: true, log_json: log })
+        .eq('id', row.id)
+        .select('*')
+        .single();
+      await pushNotif(collegeCode, 'admin', null, 'Urgent Reassignment', `⚡ Backup Needed for ${row.id}`, `All wing coordinators are currently on leave. Student requested immediate help: ${noteText}`);
+      return json({ report: mapReport(upd, true), reassignedTo: null });
+    }
+
+    const { data: delCheck } = await supabase.from('admin_delegations').select('*').eq('college_code', collegeCode).maybeSingle();
+    const isActingTempAdmin = Boolean(
+      auth.role === 'coordinator' &&
+      auth.staffId &&
+      delCheck?.active &&
+      delCheck.staff_id === auth.staffId &&
+      (!delCheck.expires_at || Number(delCheck.expires_at) > Date.now())
+    );
+    const isAdminReadAllowed = isActingTempAdmin && method === 'GET' && path === '/admin/export-csv';
+    if (path.startsWith('/admin/') && auth.role !== 'admin' && !isAdminReadAllowed) {
+      return json(
+        {
+          error: isActingTempAdmin
+            ? 'Read-only Temporary Admin: only viewing allowed sections and downloading CSV are permitted.'
+            : 'Admin access required',
+        },
+        403
+      );
+    }
+
+    if (method === 'POST' && path === '/admin/delegation' && auth.role === 'admin') {
+      const active = Boolean(body.active);
+      const staffId = String(body.staffId || '').trim();
+      const allowedFeatures = Array.isArray(body.allowedFeatures) ? body.allowedFeatures : ['overview', 'campus', 'reports', 'history', 'ops', 'smartlib'];
+      const days = Math.max(1, Math.min(7, parseInt(body.days, 10) || 1));
+      const now = Date.now();
+      let staffName = '';
+      if (active) {
+        if (!staffId) return json({ error: 'Select a coordinator to assign as Temporary Admin' }, 400);
+        const { data: stf } = await supabase.from('staff').select('id,n').eq('id', staffId).eq('college_code', collegeCode).maybeSingle();
+        if (!stf) return json({ error: 'Selected coordinator not found' }, 404);
+        staffName = stf.n;
+      }
+      const expiresAt = active ? now + days * 86400000 : 0;
+      await supabase.from('admin_delegations').upsert({
+        college_code: collegeCode,
+        active,
+        staff_id: active ? staffId : '',
+        staff_name: staffName,
+        allowed_features: allowedFeatures,
+        expires_at: expiresAt,
+        created_at: now,
+      });
+      if (active) {
+        await pushNotif(collegeCode, 'coordinator', staffId, 'Admin Delegation', '🛡️ Assigned Acting Temporary Admin', `You have 1-day view & CSV access for ${collegeCode} (${allowedFeatures.length} enabled sections).`);
+      }
+      return json({
+        adminDelegation: active ? { active: true, staffId, staffName, allowedFeatures, expiresAt, createdAt: now } : null,
+      });
+    }
+
+    const adminLeaveMatch = path.match(/^\/admin\/staff\/([^/]+)\/leave$/);
+    if (method === 'POST' && adminLeaveMatch && auth.role === 'admin') {
+      const staffId = adminLeaveMatch[1];
+      const { data: stf } = await supabase.from('staff').select('*').eq('id', staffId).eq('college_code', collegeCode).maybeSingle();
+      if (!stf) return json({ error: 'Coordinator not found' }, 404);
+      const leaveApproved = Boolean(body.leaveApproved);
+      const onLeave = leaveApproved && Boolean(body.onLeave);
+      const days = Math.max(1, Math.min(30, parseInt(body.days, 10) || 1));
+      const now = Date.now();
+      const leaveUntil = leaveApproved ? now + days * 86400000 : null;
+      const reason = String(body.leaveReason || (leaveApproved ? `Verified leave (${days} day${days > 1 ? 's' : ''})` : '')).trim();
+      await applyCoordinatorLeaveStatus(collegeCode, stf, onLeave, leaveApproved, leaveUntil, reason);
+      await pushNotif(
+        collegeCode,
+        'coordinator',
+        stf.id,
+        'Leave Verification',
+        leaveApproved ? '📋 Leave Letter Verified by Admin' : '📋 Leave Status Cleared',
+        leaveApproved
+          ? `Approved for ${days} day(s)${onLeave ? ' and marked Absent now' : '. You can now toggle Absent in your profile'}.`
+          : 'Admin cleared your leave record — you are marked active for report assignments.'
+      );
+      const { data: staffRows } = await supabase.from('staff').select('*').eq('college_code', collegeCode);
+      return json({ staff: (staffRows || []).map(mapStaffPublic) });
+    }
     if (method === 'POST' && path === '/admin/rebalance') {
       await supabase.from('reports').update({ assigned_to: null, assigned_ids: [] }).eq('college_code', collegeCode).neq('status', 'Resolved').eq('man', false);
       await autoAssignUnassigned(collegeCode, false);

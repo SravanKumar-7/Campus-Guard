@@ -202,6 +202,101 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun showOngoingNotification(id: Int, channelId: String, title: String, body: String, ongoing: Boolean) {
+        try {
+            val manager = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureChannels(manager)
+
+            val launchIntent = reactContext.packageManager.getLaunchIntentForPackage(reactContext.packageName)
+            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = if (launchIntent != null) {
+                PendingIntent.getActivity(reactContext, id, launchIntent, pendingFlags)
+            } else null
+
+            val builder = NotificationCompat.Builder(reactContext, channelId)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setOngoing(ongoing)
+                .setAutoCancel(!ongoing)
+                .setOnlyAlertOnce(ongoing)
+                .setPriority(if (ongoing) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+
+            if (pendingIntent != null) {
+                builder.setContentIntent(pendingIntent)
+            }
+            manager.notify(id, builder.build())
+        } catch (_: Exception) {
+        }
+    }
+
+    @ReactMethod
+    fun cancelNotification(id: Int) {
+        try {
+            val manager = reactContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.cancel(id)
+        } catch (_: Exception) {
+        }
+    }
+
+    @ReactMethod
+    fun startLiveLocationService(
+        title: String,
+        body: String,
+        sosId: String,
+        apiUrl: String,
+        authToken: String,
+        apiKey: String
+    ) {
+        try {
+            val intent = Intent(reactContext, LiveLocationService::class.java).apply {
+                action = LiveLocationService.ACTION_START
+                putExtra(LiveLocationService.EXTRA_TITLE, title)
+                putExtra(LiveLocationService.EXTRA_BODY, body)
+                putExtra(LiveLocationService.EXTRA_SOS_ID, sosId)
+                putExtra(LiveLocationService.EXTRA_API_URL, apiUrl)
+                putExtra(LiveLocationService.EXTRA_TOKEN, authToken)
+                putExtra(LiveLocationService.EXTRA_API_KEY, apiKey)
+            }
+            ContextCompat.startForegroundService(reactContext, intent)
+        } catch (_: Exception) {
+            showOngoingNotification(LiveLocationService.NOTIF_ID, "campusguard_updates", title, body, true)
+        }
+    }
+
+    @ReactMethod
+    fun updateLiveLocationService(title: String, body: String) {
+        try {
+            val intent = Intent(reactContext, LiveLocationService::class.java).apply {
+                action = LiveLocationService.ACTION_UPDATE
+                putExtra(LiveLocationService.EXTRA_TITLE, title)
+                putExtra(LiveLocationService.EXTRA_BODY, body)
+            }
+            reactContext.startService(intent)
+        } catch (_: Exception) {
+            showOngoingNotification(LiveLocationService.NOTIF_ID, "campusguard_updates", title, body, true)
+        }
+    }
+
+    @ReactMethod
+    fun stopLiveLocationService() {
+        try {
+            val intent = Intent(reactContext, LiveLocationService::class.java).apply {
+                action = LiveLocationService.ACTION_STOP
+            }
+            reactContext.startService(intent)
+            cancelNotification(LiveLocationService.NOTIF_ID)
+        } catch (_: Exception) {
+            cancelNotification(LiveLocationService.NOTIF_ID)
+        }
+    }
+
+    @ReactMethod
     fun startRingtone() {
         try {
             stopRingtone()

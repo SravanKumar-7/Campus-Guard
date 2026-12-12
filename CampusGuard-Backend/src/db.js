@@ -228,6 +228,16 @@ CREATE TABLE IF NOT EXISTS emergency_broadcasts (
   status TEXT DEFAULT 'ACTIVE',
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS admin_delegations (
+  college_code TEXT PRIMARY KEY,
+  active INTEGER DEFAULT 0,
+  staff_id TEXT DEFAULT '',
+  staff_name TEXT DEFAULT '',
+  allowed_features TEXT DEFAULT '["overview","campus","reports","history","ops","smartlib"]',
+  expires_at INTEGER DEFAULT 0,
+  created_at INTEGER DEFAULT 0
+);
 `);
 
 function ensureCollegeCodeColumns() {
@@ -266,6 +276,12 @@ function ensureCollegeCodeColumns() {
   addCol('question_papers', 'file_url', 'TEXT');
   addCol('question_papers', 'file_data', 'TEXT');
   addCol('emergency_broadcasts', 'college_code', "TEXT NOT NULL DEFAULT 'GFIT'");
+  addCol('staff', 'on_leave', 'INTEGER DEFAULT 0');
+  addCol('staff', 'leave_approved', 'INTEGER DEFAULT 0');
+  addCol('staff', 'leave_until', 'INTEGER DEFAULT 0');
+  addCol('staff', 'leave_reason', "TEXT DEFAULT ''");
+  addCol('reports', 'paused_on_leave', 'INTEGER DEFAULT 0');
+  addCol('reports', 'urgent_reassign_requested', 'INTEGER DEFAULT 0');
 }
 
 function pickLeastBusyCoordinator(modKey, collegeCode) {
@@ -298,24 +314,104 @@ function autoAssignUnassigned(createNotes = true, collegeCode = null) {
   for (const r of unassigned) {
     const col = r.college_code || 'GFIT';
     const ruleStaff = rulesMap.get(`${col}|${r.mod}|${r.type}`);
-    const team = db.prepare('SELECT * FROM staff WHERE m = ? AND college_code = ?').all(r.mod, col);
+    const now = Date.now();
+    const rawTeam = db.prepare('SELECT * FROM staff WHERE m = ? AND college_code = ?').all(r.mod, col);
+    const allCollegeStaff = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(col);
+    const ruleStaffRow = ruleStaff ? allCollegeStaff.find((s) => s.id === ruleStaff) : null;
+    const team = rawTeam.filter((s) => !isStaffAbsent(s, now));
+    const pool = team.length ? team : rawTeam;
     const openRows = db.prepare("SELECT assigned_to, COUNT(*) as c FROM reports WHERE status != 'Resolved' GROUP BY assigned_to").all();
     const openMap = Object.fromEntries(openRows.map((x) => [x.assigned_to, x.c]));
-    team.sort((a, b) => (openMap[a.id] || 0) - (openMap[b.id] || 0));
+    pool.sort((a, b) => (openMap[a.id] || 0) - (openMap[b.id] || 0));
 
     const ids = [];
-    if (ruleStaff && ruleStaff !== 'none') ids.push(ruleStaff);
+    if (ruleStaff && ruleStaff !== 'none' && ruleStaffRow && !isStaffAbsent(ruleStaffRow, now)) ids.push(ruleStaff);
     const desired = r.p === 'High' || r.escalated ? 2 : 1;
-    for (const c of team) {
+    for (const c of pool) {
       if (ids.length >= desired) break;
       if (!ids.includes(c.id)) ids.push(c.id);
     }
     const target = ids[0] || 'none';
+    const allAbsent = team.length === 0 && rawTeam.length > 0;
     updateStmt.run(target, JSON.stringify(ids), r.id);
+    if (allAbsent) {
+      db.prepare('UPDATE reports SET paused_on_leave = 1 WHERE id = ?').run(r.id);
+    }
     if (createNotes && ids.length) {
       for (const cid of ids) {
         noteStmt.run(col, r.id, cid, Date.now(), `${aiSummary(r)} · Priority: ${r.p}`);
       }
+    }
+  }
+}
+
+function isStaffAbsent(s, now = Date.now()) {
+  if (!s || !Number(s.on_leave)) return false;
+  if (s.leave_until && Number(s.leave_until) <= now) return false;
+  return true;
+}
+
+function clearExpiredLeavesAndDelegations(collegeCode) {
+  const now = Date.now();
+  const expired = db
+    .prepare('SELECT id, n FROM staff WHERE college_code = ? AND on_leave = 1 AND leave_until IS NOT NULL AND leave_until > 0 AND leave_until <= ?')
+    .all(collegeCode, now);
+  if (expired.length) {
+    const expIds = expired.map((x) => x.id);
+    const updStaff = db.prepare("UPDATE staff SET on_leave = 0, leave_approved = 0, leave_until = 0, leave_reason = '' WHERE id = ?");
+    for (const id of expIds) updStaff.run(id);
+    const pausedReps = db.prepare("SELECT * FROM reports WHERE college_code = ? AND paused_on_leave = 1 AND status != 'Resolved'").all(collegeCode);
+    for (const r of pausedReps) {
+      const ids = r.assigned_ids_json ? JSON.parse(r.assigned_ids_json) : [r.assigned_to];
+      if (ids.some((id) => expIds.includes(id))) {
+        const log = JSON.parse(r.log_json || '[]');
+        log.push({ by: ids[0] || 'system', t: 'Coordinator returned from leave — progress resumed.', time: now, st: r.status });
+        db.prepare('UPDATE reports SET paused_on_leave = 0, log_json = ? WHERE id = ?').run(JSON.stringify(log), r.id);
+      }
+    }
+  }
+  const del = db.prepare('SELECT * FROM admin_delegations WHERE college_code = ?').get(collegeCode);
+  if (del && Number(del.active) === 1 && Number(del.expires_at) > 0 && Number(del.expires_at) <= now) {
+    db.prepare('UPDATE admin_delegations SET active = 0 WHERE college_code = ?').run(collegeCode);
+  }
+}
+
+function applyCoordinatorLeaveStatus(collegeCode, staffRow, nextOnLeave, nextApproved, leaveUntil, leaveReason) {
+  const now = Date.now();
+  db.prepare('UPDATE staff SET on_leave = ?, leave_approved = ?, leave_until = ?, leave_reason = ? WHERE id = ?').run(
+    nextOnLeave ? 1 : 0,
+    nextApproved ? 1 : 0,
+    leaveUntil || 0,
+    leaveReason || '',
+    staffRow.id
+  );
+  const openReps = db.prepare("SELECT * FROM reports WHERE college_code = ? AND status != 'Resolved' AND is_spam = 0").all(collegeCode);
+  const untilLabel = leaveUntil ? new Date(leaveUntil).toLocaleDateString() : 'return';
+  for (const r of openReps) {
+    const ids = r.assigned_ids_json ? JSON.parse(r.assigned_ids_json) : [r.assigned_to];
+    if (!ids.includes(staffRow.id)) continue;
+    const log = JSON.parse(r.log_json || '[]');
+    if (nextOnLeave) {
+      log.push({
+        by: staffRow.id,
+        t: `Progress paused — ${staffRow.n} is on leave until ${untilLabel}. Request another coordinator in My Reports if urgent.`,
+        time: now,
+        st: 'Paused (On Leave)',
+      });
+      db.prepare('UPDATE reports SET paused_on_leave = 1, log_json = ? WHERE id = ?').run(JSON.stringify(log), r.id);
+      db.prepare('INSERT INTO notifications (id, college_code, type, title, body, time, unread, target_role, target_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)').run(
+        `N${now}_${Math.floor(Math.random() * 1000)}`,
+        collegeCode,
+        'Coordinator On Leave',
+        `⏸️ Coordinator On Leave (${r.type})`,
+        `${staffRow.n} is absent until ${untilLabel}. Your report progress is paused.`,
+        now,
+        'student',
+        r.sid
+      );
+    } else if (Number(r.paused_on_leave) === 1) {
+      log.push({ by: staffRow.id, t: `${staffRow.n} returned to campus — report progress resumed.`, time: now, st: r.status });
+      db.prepare('UPDATE reports SET paused_on_leave = 0, log_json = ? WHERE id = ?').run(JSON.stringify(log), r.id);
     }
   }
 }
@@ -488,4 +584,11 @@ function seedTwoIsolatedColleges() {
 ensureCollegeCodeColumns();
 seedTwoIsolatedColleges();
 
-module.exports = { db, pickLeastBusyCoordinator, autoAssignUnassigned };
+module.exports = {
+  db,
+  pickLeastBusyCoordinator,
+  autoAssignUnassigned,
+  isStaffAbsent,
+  clearExpiredLeavesAndDelegations,
+  applyCoordinatorLeaveStatus,
+};

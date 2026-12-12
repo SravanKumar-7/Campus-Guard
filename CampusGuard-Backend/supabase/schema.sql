@@ -48,7 +48,11 @@ CREATE TABLE IF NOT EXISTS public.staff (
   ph TEXT NOT NULL,
   cid TEXT NOT NULL UNIQUE,
   pwh TEXT NOT NULL,
-  sos BOOLEAN NOT NULL DEFAULT false
+  sos BOOLEAN NOT NULL DEFAULT false,
+  on_leave BOOLEAN NOT NULL DEFAULT false,
+  leave_approved BOOLEAN NOT NULL DEFAULT false,
+  leave_until BIGINT,
+  leave_reason TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS public.wings (
@@ -97,7 +101,9 @@ CREATE TABLE IF NOT EXISTS public.reports (
   ai_verify_json JSONB,
   broadcast_status TEXT NOT NULL DEFAULT 'NONE',
   log_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-  chat_json JSONB NOT NULL DEFAULT '[]'::jsonb
+  chat_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  paused_on_leave BOOLEAN NOT NULL DEFAULT false,
+  urgent_reassign_requested BOOLEAN NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS public.sos_alerts (
@@ -242,6 +248,16 @@ CREATE INDEX IF NOT EXISTS ride_pools_college_created_idx ON public.ride_pools (
 CREATE INDEX IF NOT EXISTS question_papers_college_created_idx ON public.question_papers (college_code, created_at DESC);
 CREATE INDEX IF NOT EXISTS emergency_broadcasts_college_status_idx ON public.emergency_broadcasts (college_code, status, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS public.admin_delegations (
+  college_code TEXT PRIMARY KEY REFERENCES public.colleges(code) ON DELETE CASCADE,
+  active BOOLEAN NOT NULL DEFAULT false,
+  staff_id TEXT NOT NULL DEFAULT '',
+  staff_name TEXT NOT NULL DEFAULT '',
+  allowed_features JSONB NOT NULL DEFAULT '["overview","campus","reports","history","ops","smartlib"]'::jsonb,
+  expires_at BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT 0
+);
+
 ALTER TABLE public.colleges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.otp_codes ENABLE ROW LEVEL SECURITY;
@@ -258,6 +274,7 @@ ALTER TABLE public.counselling_bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ride_pools ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.question_papers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.emergency_broadcasts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_delegations ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;

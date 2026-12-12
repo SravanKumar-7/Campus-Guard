@@ -3,16 +3,19 @@ import { AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AdminChatMsg,
+  AdminDelegation,
   AdminPane,
   BootstrapPayload,
   CollegeInfo,
   CoordPane,
   EmergencyBroadcast,
   MediaMeta,
+  OfflineQueuedReport,
   QuestionPaper,
   Report,
   RidePool,
   SosAlert,
+  StaffMember,
   StudentScreen,
   StudentUser,
   TrustedContact,
@@ -36,7 +39,9 @@ import {
   createInitialOfflineBootstrap,
   sha256,
 } from '../services/offlineSeed';
-import { SUPABASE_PUBLISHABLE_KEY, apiRequest, initApiConfig, setAuthToken } from '../services/api';
+import { SUPABASE_PUBLISHABLE_KEY, apiRequest, getApiBaseUrl, getAuthToken, initApiConfig, setAuthToken } from '../services/api';
+import { COLORS, DARK_COLORS, ThemePalette } from '../constants/theme';
+import { ThemeUIContext } from '../components/UI';
 import {
   confirmOtaHealthy,
   downloadAndApplyOta,
@@ -48,11 +53,15 @@ import {
   sendSosSmsAll,
   showLocalNotification,
   startIncomingRingtone,
+  startPersistentLiveLocationNotification,
   stopIncomingRingtone,
+  stopPersistentLiveLocationNotification,
+  updatePersistentLiveLocationNotification,
   vibratePulse,
 } from '../native/CampusNative';
 
 const CACHE_KEY = 'campusguard.cache.v2';
+const OFFLINE_OUTBOX_KEY = 'campusguard.offline_report_outbox.v1';
 const collegeCacheKey = (code: string) => `campusguard.college.v2.${code.toUpperCase()}`;
 
 interface AppContextValue {
@@ -81,6 +90,10 @@ interface AppContextValue {
   lastSos: SosAlert | null;
   liveLocation: boolean;
   toggleLiveLocation: (val: boolean) => void;
+  darkMode: boolean;
+  toggleDarkMode: (val?: boolean) => void;
+  themeColors: ThemePalette;
+  clearLocalCache: () => Promise<void>;
   anonDefault: boolean;
   toggleAnonDefault: (val: boolean) => void;
   // Walk
@@ -208,6 +221,25 @@ interface AppContextValue {
   dismissAppUpdate: () => void;
   checkAppUpdate: (manual?: boolean) => Promise<void>;
   applyAvailableUpdate: () => Promise<void>;
+  offlineQueueCount: number;
+  flushOfflineReportOutbox: () => Promise<number>;
+  impersonatingTempAdmin: boolean;
+  setImpersonatingTempAdmin: (v: boolean) => void;
+  toggleCoordinatorLeave: (onLeave: boolean, days?: number, reason?: string) => Promise<boolean>;
+  adminSetCoordinatorLeave: (
+    staffId: string,
+    leaveApproved: boolean,
+    onLeave: boolean,
+    days?: number,
+    leaveReason?: string
+  ) => Promise<boolean>;
+  adminSetDelegation: (payload: {
+    active: boolean;
+    staffId?: string;
+    allowedFeatures?: AdminPane[];
+    days?: number;
+  }) => Promise<boolean>;
+  requestUrgentReassign: (reportId: string, reason?: string) => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -230,6 +262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [lastSos, setLastSos] = useState<SosAlert | null>(null);
   const [liveLocation, setLiveLocation] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
   const [anonDefault, setAnonDefault] = useState(false);
 
   // Safe Walk
@@ -258,6 +291,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [otaVersion, setOtaVersion] = useState(0);
   const [availableUpdate, setAvailableUpdate] = useState<AppContextValue['availableUpdate']>(null);
   const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [impersonatingTempAdmin, setImpersonatingTempAdmin] = useState(false);
+  const flushingOutboxRef = useRef(false);
   const [adminChatMsgs, setAdminChatMsgs] = useState<AdminChatMsg[]>([
     {
       f: 'ai',
@@ -269,6 +305,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const callTimer = useRef<any>(null);
   const callTalkTimer = useRef<any>(null);
   const liveLocTimer = useRef<any>(null);
+  const liveNetLostRef = useRef<boolean>(false);
   const lastKnownCoordsRef = useRef<{ lat: number; lng: number; live: boolean }>({
     lat: 17.3457,
     lng: 78.7214,
@@ -318,6 +355,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const flushOfflineReportOutbox = useCallback(async (): Promise<number> => {
+    if (flushingOutboxRef.current || role !== 'student') return 0;
+    flushingOutboxRef.current = true;
+    try {
+      const raw = await AsyncStorage.getItem(OFFLINE_OUTBOX_KEY);
+      const queue: OfflineQueuedReport[] = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(queue) || queue.length === 0) {
+        setOfflineQueueCount(0);
+        return 0;
+      }
+      const remaining: OfflineQueuedReport[] = [];
+      let uploadedCount = 0;
+      const uploadedPairs: Array<{ localId: string; serverReport: Report }> = [];
+      const droppedLocalIds: string[] = [];
+
+      for (const item of queue) {
+        try {
+          const res = await apiRequest<{ report: Report; assignedCoordinator: StaffMember | null }>('/reports', {
+            method: 'POST',
+            body: {
+              mod: item.mod,
+              type: item.type,
+              text: item.text,
+              loc: item.loc,
+              anon: item.anon,
+              photo: item.photo,
+              mediaMeta: item.mediaMeta || null,
+            },
+            timeoutMs: 8000,
+          });
+          uploadedCount += 1;
+          uploadedPairs.push({ localId: item.localId, serverReport: res.report });
+        } catch (err: any) {
+          if (err?.offline) {
+            remaining.push(item);
+          } else {
+            // Rejected by server (e.g., duplicate/spam): remove stale local draft too
+            droppedLocalIds.push(item.localId);
+          }
+        }
+      }
+
+      if (remaining.length > 0) {
+        await AsyncStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(remaining));
+      } else {
+        await AsyncStorage.removeItem(OFFLINE_OUTBOX_KEY);
+      }
+      setOfflineQueueCount(remaining.length);
+
+      if (uploadedPairs.length > 0 || droppedLocalIds.length > 0) {
+        const removeSet = new Set([...uploadedPairs.map((p) => p.localId), ...droppedLocalIds]);
+        setData((prev) => {
+          const cleaned = prev.reports.filter((r) => !removeSet.has(r.id));
+          const merged = [...uploadedPairs.map((p) => p.serverReport), ...cleaned];
+          const nextBoot = { ...prev, reports: merged };
+          persistState(nextBoot, role, staffId);
+          return nextBoot;
+        });
+      }
+
+      if (uploadedCount > 0) {
+        showLocalNotification(
+          '📤 Queued Report Uploaded',
+          `${uploadedCount} offline report${uploadedCount > 1 ? 's' : ''} sent to server & removed from local offline storage.`,
+          false
+        );
+        showToast(`${uploadedCount} offline report${uploadedCount > 1 ? 's' : ''} synced & cleared from device`);
+      }
+      return uploadedCount;
+    } catch {
+      return 0;
+    } finally {
+      flushingOutboxRef.current = false;
+    }
+  }, [persistState, role, showToast, staffId]);
+
   const loadOfflineCollegeData = useCallback(async (collegeCode: string): Promise<BootstrapPayload> => {
     const code = collegeCode.toUpperCase();
     const fresh = createInitialOfflineBootstrap(code);
@@ -354,6 +467,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (async () => {
       try {
         const { token } = await initApiConfig();
+        const savedTheme = await AsyncStorage.getItem('campusguard.dark_mode');
+        if (savedTheme === '1') setDarkMode(true);
+        try {
+          const outboxRaw = await AsyncStorage.getItem(OFFLINE_OUTBOX_KEY);
+          const parsedOutbox = outboxRaw ? JSON.parse(outboxRaw) : [];
+          if (Array.isArray(parsedOutbox)) setOfflineQueueCount(parsedOutbox.length);
+        } catch {}
         const cachedRaw = await AsyncStorage.getItem(CACHE_KEY);
         if (cachedRaw) {
           const parsed = JSON.parse(cachedRaw);
@@ -486,16 +606,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!role || silentSyncRef.current) return;
     silentSyncRef.current = true;
     try {
+      await flushOfflineReportOutbox();
       const boot = await apiRequest<BootstrapPayload>('/bootstrap', { timeoutMs: 8000 });
       setOnline(true);
-      setData(boot);
-      syncNotificationTray(boot, true);
-      await persistState(boot, role, staffId);
+      let mergedReports = boot.reports;
+      try {
+        const outboxRaw = await AsyncStorage.getItem(OFFLINE_OUTBOX_KEY);
+        const queued: OfflineQueuedReport[] = outboxRaw ? JSON.parse(outboxRaw) : [];
+        if (queued.length) {
+          const stu = boot.user as StudentUser | null;
+          const offlinePlaceholders: Report[] = queued.map((q) => ({
+            id: q.localId,
+            mod: q.mod,
+            type: q.type,
+            text: q.text,
+            loc: q.loc,
+            status: 'Received',
+            time: q.createdAt,
+            anon: q.anon,
+            by: stu?.name || 'You',
+            sid: stu?.sid || 'OFFLINE',
+            mobile: stu?.mobile || '',
+            photo: q.photo,
+            to: 'none',
+            escalated: false,
+            p: 'Medium',
+            tag: 'Queued Offline',
+            lang: 'English',
+            offlinePending: true,
+            log: [{ by: 'system', t: 'Saved locally offline — waiting for internet reconnect.', time: q.createdAt, st: 'Queued' }],
+            chat: [],
+          }));
+          mergedReports = [...offlinePlaceholders, ...boot.reports.filter((r) => !r.id.startsWith('OFFLINE_'))];
+        }
+      } catch {}
+      const nextBoot = { ...boot, reports: mergedReports };
+      setData(nextBoot);
+      syncNotificationTray(nextBoot, true);
+      await persistState(nextBoot, role, staffId);
     } catch {
     } finally {
       silentSyncRef.current = false;
     }
-  }, [persistState, role, staffId, syncNotificationTray]);
+  }, [flushOfflineReportOutbox, persistState, role, staffId, syncNotificationTray]);
 
   useEffect(() => {
     if (!ready) return;
@@ -522,6 +675,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshBootstrap = useCallback(async (): Promise<boolean> => {
     try {
+      await flushOfflineReportOutbox();
       const boot = await apiRequest<BootstrapPayload>('/bootstrap');
       setOnline(true);
       setData(boot);
@@ -535,26 +689,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [checkAppUpdate, persistState, role, staffId, syncNotificationTray]);
 
-  // Live SOS location ticker
+  // Persistent Live Location Notification + Background GPS & Internet Health Ticker
   useEffect(() => {
     if (liveLocTimer.current) clearInterval(liveLocTimer.current);
-    if (!liveLocation || !lastSos || lastSos.status !== 'Active') return;
+    const activeSharing = liveLocation || lastSos?.status === 'Active';
+    if (!activeSharing) {
+      liveNetLostRef.current = false;
+      stopPersistentLiveLocationNotification();
+      return;
+    }
+
+    startPersistentLiveLocationNotification(
+      '📍 Sharing Live Location',
+      'CampusGuard is actively sharing your live location with safety contacts. Stop anytime in the app.',
+      lastSos?.status === 'Active' ? lastSos.id : '',
+      getApiBaseUrl(),
+      getAuthToken() || '',
+      SUPABASE_PUBLISHABLE_KEY
+    );
+
     liveLocTimer.current = setInterval(async () => {
       const coords = await getCurrentCoords();
       try {
-        const res = await apiRequest<{ sos: SosAlert }>(`/sos/${lastSos.id}/location`, {
-          method: 'PATCH',
-          body: { lat: coords.lat, lng: coords.lng },
-        });
-        setLastSos(res.sos);
-      } catch {
-        setLastSos((prev) => (prev ? { ...prev, lat: coords.lat, lng: coords.lng, upd: Date.now() } : null));
+        if (lastSos && lastSos.status === 'Active') {
+          const res = await apiRequest<{ sos: SosAlert }>(`/sos/${lastSos.id}/location`, {
+            method: 'PATCH',
+            body: { lat: coords.lat, lng: coords.lng },
+          });
+          setLastSos(res.sos);
+        } else {
+          await apiRequest('/health', { timeoutMs: 4500 });
+        }
+        setOnline(true);
+        if (liveNetLostRef.current) {
+          liveNetLostRef.current = false;
+          updatePersistentLiveLocationNotification(
+            '📍 Sharing Live Location',
+            'Back online · Sharing your live location with CampusGuard safety contacts.'
+          );
+          showLocalNotification(
+            '📍 Live Location Resumed',
+            'Internet connection restored. Live location updates are active again.',
+            false
+          );
+        }
+      } catch (err: any) {
+        if (err?.offline || !online) {
+          setOnline(false);
+          if (!liveNetLostRef.current) {
+            liveNetLostRef.current = true;
+            updatePersistentLiveLocationNotification(
+              '⚠️ Live Location Paused — No Internet',
+              'Internet connection lost. Live location stopped updating and will resume once internet returns.'
+            );
+            showLocalNotification(
+              '⚠️ Live Location Paused',
+              'Your live location stopped updating because internet connection was lost.',
+              true
+            );
+          }
+        }
+        if (lastSos && lastSos.status === 'Active') {
+          setLastSos((prev) => (prev ? { ...prev, lat: coords.lat, lng: coords.lng, upd: Date.now() } : null));
+        }
       }
     }, 5000);
     return () => {
       if (liveLocTimer.current) clearInterval(liveLocTimer.current);
     };
-  }, [liveLocation, lastSos]);
+  }, [liveLocation, lastSos?.id, lastSos?.status]);
 
   const triggerSos = useCallback(
     async (prefix = 'S', customName?: string, customTargets?: string[]) => {
@@ -636,8 +839,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           {
             id: `N${Date.now()}`,
             type: 'Safety Alert',
-            title: `SOS Alert Triggered (${created.id})`,
-            body: `${name} triggered SOS at (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}).`,
+            title: '🚨 Emergency SOS Sent',
+            body: 'Your live location has been shared with Campus Security and your trusted contacts.',
             time: Date.now(),
             unread: true,
           },
@@ -648,16 +851,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (smsRes.method === 'direct_sms' && smsRes.sentCount > 0) {
         showToast(`SOS sent instantly to ${smsRes.sentCount}/${smsRes.total} trusted contacts!`);
       } else if (phones.length) {
-        showToast(`SOS active! Dispatching location to ${phones.length} contact(s).`);
+        showToast(`SOS active! Sharing location with ${phones.length} contact(s).`);
       } else {
         showToast('SOS Alert active with live location! Tap 112 if immediate danger.');
       }
 
       showLocalNotification(
-        '🚨 CampusGuard SOS Active',
-        `Emergency alert ${created.id} active (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})${
-          smsRes.sentCount > 0 ? ` · SMS sent to ${smsRes.sentCount} contact(s)` : ''
-        }.`,
+        '🚨 SOS Alert Sent',
+        smsRes.sentCount > 0
+          ? `Shared live location with Campus Security and ${smsRes.sentCount} trusted contact(s).`
+          : 'Shared your emergency alert with Campus Security and trusted contacts.',
         true
       );
 
@@ -1029,6 +1232,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = useCallback(async () => {
     endSafeCall();
     setWalkEnd(0);
+    setLiveLocation(false);
+    setLastSos(null);
+    setImpersonatingTempAdmin(false);
+    stopPersistentLiveLocationNotification();
     await setAuthToken(null);
     notifBaselineReadyRef.current = false;
     seenNotifIdsRef.current.clear();
@@ -1181,7 +1388,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 'PENDING_ADMIN'
             : 'NONE';
 
-        const candidates = [...data.staff.filter((s) => s.m === payload.mod)];
+        const now = Date.now();
+        const rawTeam = data.staff.filter((s) => s.m === payload.mod);
+        const activeTeam = rawTeam.filter((s) => !(s.onLeave && (!s.leaveUntil || s.leaveUntil > now)));
+        const candidates = [...(activeTeam.length ? activeTeam : rawTeam)];
         const ruleTarget = data.rules[`${payload.mod}|${payload.type}`];
         candidates.sort((a, b) => {
           const oa = data.reports.filter((x) => (x.assignedIds?.includes(a.id) || x.to === a.id) && x.status !== 'Resolved').length;
@@ -1189,16 +1399,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return oa - ob;
         });
         const assignedIds: string[] = [];
-        if (ruleTarget && ruleTarget !== 'none') assignedIds.push(ruleTarget);
+        const ruleStaff = ruleTarget ? data.staff.find((s) => s.id === ruleTarget) : null;
+        if (ruleTarget && ruleTarget !== 'none' && ruleStaff && !(ruleStaff.onLeave && (!ruleStaff.leaveUntil || ruleStaff.leaveUntil > now))) {
+          assignedIds.push(ruleTarget);
+        }
         const desiredCount = finalPriority === 'High' || escalated ? 2 : 1;
         for (const c of candidates) {
           if (assignedIds.length >= desiredCount) break;
           if (!assignedIds.includes(c.id)) assignedIds.push(c.id);
         }
         const to = assignedIds[0] || 'none';
-        const now = Date.now();
+        const localId = `OFFLINE_${now}`;
+        const queuedEntry: OfflineQueuedReport = {
+          localId,
+          collegeCode: data.college?.code || 'GFIT',
+          mod: payload.mod,
+          type: payload.type,
+          text: cleanText,
+          loc: location,
+          anon: payload.mod === 'women' ? payload.anon : false,
+          photo: payload.photo,
+          mediaMeta: payload.mediaMeta || null,
+          createdAt: now,
+        };
+        try {
+          const prevRaw = await AsyncStorage.getItem(OFFLINE_OUTBOX_KEY);
+          const prevQ: OfflineQueuedReport[] = prevRaw ? JSON.parse(prevRaw) : [];
+          const nextQ = [queuedEntry, ...(Array.isArray(prevQ) ? prevQ : [])];
+          await AsyncStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify(nextQ));
+          setOfflineQueueCount(nextQ.length);
+        } catch {}
+
         const nr: Report = {
-          id: `R${1001 + data.reports.length}`,
+          id: localId,
           mod: payload.mod,
           type: payload.type,
           text: cleanText,
@@ -1214,6 +1447,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           clusterCount,
           aiVerification: aiVerify,
           broadcastStatus,
+          offlinePending: true,
           to,
           assignedIds,
           isSpam: false,
@@ -1221,7 +1455,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           escalated,
           ...tr,
           p: finalPriority,
-          log: [],
+          log: [
+            {
+              by: 'system',
+              t: 'Saved locally (offline). Will upload automatically and clear local copy when reconnected.',
+              time: now,
+              st: 'Queued Offline',
+            },
+          ],
           chat: [],
         };
 
@@ -1318,8 +1559,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
         setLastCreatedReportId(nr.id);
         setStudentScreen('mine');
-        const names = assignedIds.map((cid) => data.staff.find((s) => s.id === cid)?.n).filter(Boolean).join(', ');
-        if (names) showToast(`Assigned ${nr.id} to ${names}`);
+        showLocalNotification(
+          '📥 Saved Offline (Will Auto-Upload)',
+          `Report saved on phone. As soon as internet reconnects, it will upload and delete from local storage.`,
+          false
+        );
+        showToast('Offline: saved locally — auto-sends on reconnect');
         return nr;
       }
     },
@@ -1693,6 +1938,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (lastSos?.id === id) {
         setLastSos(null);
         setLiveLocation(false);
+        stopPersistentLiveLocationNotification();
       }
       showToast('SOS alert marked handled');
     },
@@ -2352,6 +2598,146 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [data.college.name, data.reports, data.sos, data.staff]
   );
 
+  const toggleCoordinatorLeave = useCallback(
+    async (onLeave: boolean, days = 1, reason = '') => {
+      try {
+        const res = await apiRequest<{ staffMember: StaffMember }>('/coordinator/leave', {
+          method: 'POST',
+          body: { onLeave, days, reason },
+        });
+        applyUpdate((prev) => ({
+          ...prev,
+          user: res.staffMember,
+          staff: prev.staff.map((s) => (s.id === res.staffMember.id ? res.staffMember : s)),
+        }));
+        showToast(onLeave ? `Absent mode enabled for ${days} day(s)` : 'Marked Present / Active again');
+        syncBootstrapQuietly();
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const me = data.staff.find((s) => s.id === staffId);
+        if (!me) return false;
+        if (onLeave && !me.leaveApproved) {
+          showToast('Admin must verify your leave letter before enabling Absent mode.');
+          return false;
+        }
+        const until = onLeave ? Date.now() + Math.max(1, days) * 86400000 : null;
+        const updatedMe: StaffMember = { ...me, onLeave, leaveUntil: until, leaveReason: onLeave ? reason || 'Approved leave' : '' };
+        applyUpdate((prev) => ({
+          ...prev,
+          user: updatedMe,
+          staff: prev.staff.map((s) => (s.id === updatedMe.id ? updatedMe : s)),
+        }));
+        showToast(onLeave ? 'Absent mode enabled (offline)' : 'Back active');
+        return true;
+      }
+    },
+    [applyUpdate, data.staff, showToast, staffId, syncBootstrapQuietly]
+  );
+
+  const adminSetCoordinatorLeave = useCallback(
+    async (targetStaffId: string, leaveApproved: boolean, onLeave: boolean, days = 1, leaveReason = '') => {
+      try {
+        const res = await apiRequest<{ staff: StaffMember[] }>(`/admin/staff/${targetStaffId}/leave`, {
+          method: 'POST',
+          body: { leaveApproved, onLeave, days, leaveReason },
+        });
+        applyUpdate((prev) => ({ ...prev, staff: res.staff }));
+        showToast(leaveApproved ? `Verified leave recorded (${days}d)` : 'Coordinator leave cleared');
+        syncBootstrapQuietly();
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const until = leaveApproved ? Date.now() + Math.max(1, days) * 86400000 : null;
+        applyUpdate((prev) => ({
+          ...prev,
+          staff: prev.staff.map((s) =>
+            s.id === targetStaffId
+              ? { ...s, leaveApproved, onLeave: leaveApproved && onLeave, leaveUntil: until, leaveReason }
+              : s
+          ),
+        }));
+        showToast(leaveApproved ? 'Leave verified (offline)' : 'Leave cleared');
+        return true;
+      }
+    },
+    [applyUpdate, showToast, syncBootstrapQuietly]
+  );
+
+  const adminSetDelegation = useCallback(
+    async (payload: { active: boolean; staffId?: string; allowedFeatures?: AdminPane[]; days?: number }) => {
+      try {
+        const res = await apiRequest<{ adminDelegation: AdminDelegation | null }>('/admin/delegation', {
+          method: 'POST',
+          body: {
+            active: payload.active,
+            staffId: payload.staffId || '',
+            allowedFeatures: payload.allowedFeatures || ['overview', 'campus', 'reports', 'history', 'ops', 'smartlib'],
+            days: payload.days || 1,
+          },
+        });
+        applyUpdate((prev) => ({ ...prev, adminDelegation: res.adminDelegation }));
+        if (!payload.active) setImpersonatingTempAdmin(false);
+        showToast(payload.active ? `Assigned 1-day Temp Admin to ${res.adminDelegation?.staffName || 'coordinator'}` : 'Temp Admin delegation turned off');
+        return true;
+      } catch (err: any) {
+        if (!err.offline) {
+          showToast(err.message);
+          return false;
+        }
+        const target = data.staff.find((s) => s.id === payload.staffId);
+        const now = Date.now();
+        const del: AdminDelegation | null = payload.active && target
+          ? {
+              active: true,
+              staffId: target.id,
+              staffName: target.n,
+              allowedFeatures: payload.allowedFeatures || ['overview', 'campus', 'reports', 'history'],
+              expiresAt: now + (payload.days || 1) * 86400000,
+              createdAt: now,
+            }
+          : null;
+        applyUpdate((prev) => ({ ...prev, adminDelegation: del }));
+        if (!payload.active) setImpersonatingTempAdmin(false);
+        showToast(del ? 'Temp Admin delegation updated (offline)' : 'Delegation disabled');
+        return true;
+      }
+    },
+    [applyUpdate, data.staff, showToast]
+  );
+
+  const requestUrgentReassign = useCallback(
+    async (reportId: string, reason = '') => {
+      try {
+        const res = await apiRequest<{ report: Report; reassignedTo: StaffMember | null }>(
+          `/reports/${reportId}/request-reassign`,
+          { method: 'POST', body: { reason } }
+        );
+        applyUpdate((prev) => ({
+          ...prev,
+          reports: prev.reports.map((r) => (r.id === reportId ? res.report : r)),
+        }));
+        showToast(
+          res.reassignedTo
+            ? `Urgently reassigned to ${res.reassignedTo.n}`
+            : 'Urgent backup request sent to Campus Administration'
+        );
+        syncBootstrapQuietly();
+        return true;
+      } catch (err: any) {
+        showToast(err?.message || 'Unable to send urgent reassignment while offline');
+        return false;
+      }
+    },
+    [applyUpdate, showToast, syncBootstrapQuietly]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -2390,8 +2776,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 if (c.live) lastKnownCoordsRef.current = c;
               })
               .catch(() => {});
+          } else {
+            stopPersistentLiveLocationNotification();
           }
-          showToast(val ? 'Live location sharing enabled' : 'Live location sharing disabled');
+          showToast(val ? 'Live location sharing enabled' : 'Live location sharing stopped');
+        },
+        darkMode,
+        toggleDarkMode: (val) => {
+          setDarkMode((prev) => {
+            const next = val !== undefined ? val : !prev;
+            AsyncStorage.setItem('campusguard.dark_mode', next ? '1' : '0').catch(() => {});
+            showToast(next ? 'Dark mode enabled' : 'Light mode enabled');
+            return next;
+          });
+        },
+        themeColors: darkMode ? DARK_COLORS : COLORS,
+        clearLocalCache: async () => {
+          await AsyncStorage.removeItem(CACHE_KEY);
+          showToast('Local offline cache cleared');
         },
         anonDefault,
         toggleAnonDefault: (val) => {
@@ -2482,9 +2884,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dismissAppUpdate: () => setAvailableUpdate(null),
         checkAppUpdate,
         applyAvailableUpdate,
+        offlineQueueCount,
+        flushOfflineReportOutbox,
+        impersonatingTempAdmin,
+        setImpersonatingTempAdmin,
+        toggleCoordinatorLeave,
+        adminSetCoordinatorLeave,
+        adminSetDelegation,
+        requestUrgentReassign,
       }}
     >
-      {children}
+      <ThemeUIContext.Provider value={{ darkMode, colors: darkMode ? DARK_COLORS : COLORS }}>
+        {children}
+      </ThemeUIContext.Provider>
     </AppContext.Provider>
   );
 };

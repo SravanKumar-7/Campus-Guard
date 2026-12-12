@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { TYPE_ICONS, campusOf, formatPhone, formatTime } from '../../constants/campusData';
 import { StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber } from '../../native/CampusNative';
-import { AppButton, Avatar, Card, Tag } from '../../components/UI';
+import { AppButton, Avatar, Card, Tag, useThemeUI } from '../../components/UI';
 import { StudentHeader } from '../../components/StudentChrome';
 import { ReportConfirmationView } from './ReportFormAndConfirmationScreen';
 
@@ -22,9 +22,14 @@ export const MyReportsScreen: React.FC<{
     setPreviewPhoto,
     sendReportChat,
     rateReport,
+    offlineQueueCount,
+    flushOfflineReportOutbox,
+    requestUrgentReassign,
   } = useApp();
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   if (lastCreatedReportId) {
     return <ReportConfirmationView reportId={lastCreatedReportId} />;
@@ -61,6 +66,22 @@ export const MyReportsScreen: React.FC<{
         </View>
       </View>
 
+      {offlineQueueCount > 0 ? (
+        <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.amber, backgroundColor: '#fffbeb', marginBottom: 12 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
+                📥 {offlineQueueCount} Offline Report{offlineQueueCount > 1 ? 's' : ''} Pending Upload
+              </Text>
+              <Text style={styles.muted}>
+                Saved safely on your phone. Auto-sends on reconnect &amp; immediately deletes the local copy.
+              </Text>
+            </View>
+            <AppButton title="Sync Now" small onPress={() => flushOfflineReportOutbox()} />
+          </View>
+        </Card>
+      ) : null}
+
       {myReports.length === 0 ? (
         <Card style={{ alignItems: 'center', paddingVertical: 32 }}>
           <Text style={{ fontSize: 38 }}>📭</Text>
@@ -80,6 +101,8 @@ export const MyReportsScreen: React.FC<{
           const staff = team[0] || data.staff.find((s) => s.id === r.to);
           const idx = statuses.indexOf(r.status);
           const wing = data.wings[r.mod];
+          const absentMember = team.find((m) => m.onLeave && (!m.leaveUntil || m.leaveUntil > Date.now()));
+          const showLeavePause = r.status !== 'Resolved' && !r.isSpam && Boolean(r.pausedOnLeave || absentMember);
 
           return (
             <Card key={r.id}>
@@ -94,8 +117,14 @@ export const MyReportsScreen: React.FC<{
                   {TYPE_ICONS[r.type] || ''} {r.type}
                 </Text>
                 <Tag
-                  label={`${r.escalated && r.status !== 'Resolved' ? 'Escalated · ' : ''}${r.status}`}
-                  tone={r.status === 'Resolved' ? 'Low' : r.escalated ? 'Escalated' : 'default'}
+                  label={
+                    r.offlinePending
+                      ? 'Queued Offline'
+                      : showLeavePause
+                        ? 'Paused (On Leave)'
+                        : `${r.escalated && r.status !== 'Resolved' ? 'Escalated · ' : ''}${r.status}`
+                  }
+                  tone={r.status === 'Resolved' ? 'Low' : r.offlinePending || showLeavePause ? 'Medium' : r.escalated ? 'Escalated' : 'default'}
                 />
               </View>
 
@@ -103,6 +132,28 @@ export const MyReportsScreen: React.FC<{
                 {r.id} · {wing?.n || r.mod} · {campusOf(r.loc)} — {r.loc} · {formatTime(r.time)}
               </Text>
               <Text style={styles.body}>{r.text}</Text>
+
+              {showLeavePause ? (
+                <View style={{ marginTop: 8, marginBottom: 8, padding: 10, borderRadius: 12, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a' }}>
+                  <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12.5, color: '#92400e', marginBottom: 3 }}>
+                    ⏸️ Coordinator On Leave — Progress Paused
+                  </Text>
+                  <Text style={[styles.muted, { color: '#78350f', marginBottom: 8 }]}>
+                    {absentMember
+                      ? `${absentMember.n} is absent${absentMember.leaveUntil ? ` until ${new Date(absentMember.leaveUntil).toLocaleDateString()}` : ''}. Progress is paused until they return.`
+                      : 'All wing coordinators are currently on leave — progress is paused.'}
+                  </Text>
+                  {!r.urgentReassignRequested ? (
+                    <AppButton
+                      title="⚡ Request Urgent Reassignment"
+                      small
+                      onPress={() => requestUrgentReassign(r.id, 'Urgent resolution requested by student')}
+                    />
+                  ) : (
+                    <Tag label="⚡ Urgent Reassignment Requested" tone="Medium" />
+                  )}
+                </View>
+              ) : null}
 
               {(r.log || []).map((x, i) => {
                 const stf = data.staff.find((s) => s.id === x.by);
@@ -203,7 +254,7 @@ export const MyReportsScreen: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

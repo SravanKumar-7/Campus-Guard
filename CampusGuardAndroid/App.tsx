@@ -5,7 +5,7 @@ import { COLORS, FONTS } from './src/constants/theme';
 import { COLLEGE_NAME } from './src/constants/campusData';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { dialNumber } from './src/native/CampusNative';
-import { AppButton, GradientBox, ImagePreviewModal, Tag, ToastBanner, useKeyboardHeight } from './src/components/UI';
+import { AppButton, GradientBox, ImagePreviewModal, Tag, ToastBanner, useAutoScrollFocusedInput, useKeyboardHeight } from './src/components/UI';
 import {
   NotificationsModal,
   StudentBottomNav,
@@ -25,6 +25,7 @@ import {
 import { RidePoolScreen } from './src/screens/student/RidePoolScreen';
 import { QuestionPapersScreen } from './src/screens/student/QuestionPapersScreen';
 import { StudentHistoryScreen } from './src/components/ActivityHistoryView';
+import { StudentSettingsScreen } from './src/components/SettingsScreen';
 import { CoordinatorDashboardScreen } from './src/screens/admin/CoordinatorDashboardScreen';
 import { AdminDashboardScreen } from './src/screens/admin/AdminDashboardScreen';
 
@@ -50,6 +51,8 @@ const RootShell: React.FC = () => {
     applyingUpdate,
     dismissAppUpdate,
     applyAvailableUpdate,
+    darkMode,
+    themeColors,
   } = useApp();
 
   const insets = useSafeAreaInsets();
@@ -59,8 +62,10 @@ const RootShell: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<any>(null);
+  const currentScrollYRef = useRef<number>(0);
   const scrollOffsetsRef = useRef<Record<string, number>>({});
   const prevRoleRef = useRef<string | null>(role);
+  const scrollFocusedIntoView = useAutoScrollFocusedInput(scrollRef, currentScrollYRef, kbHeight);
 
   useEffect(() => {
     if (!ready) return;
@@ -165,6 +170,8 @@ const RootShell: React.FC = () => {
         return <QuestionPapersScreen {...props} />;
       case 'history':
         return <StudentHistoryScreen {...props} />;
+      case 'settings':
+        return <StudentSettingsScreen {...props} />;
       case 'profile':
         return <StudentProfileScreen {...props} />;
       case 'home':
@@ -178,8 +185,8 @@ const RootShell: React.FC = () => {
   }
 
   return (
-    <Animated.View style={[styles.root, { opacity: fadeAnim }]}>
-      <StatusBar barStyle="dark-content" />
+    <Animated.View style={[styles.root, { backgroundColor: themeColors.bg, opacity: fadeAnim }]}>
+      <StatusBar barStyle={darkMode ? 'light-content' : 'dark-content'} />
 
       {!role ? (
         <LandingAuthScreen />
@@ -194,11 +201,16 @@ const RootShell: React.FC = () => {
             style={{ flex: 1 }}
             scrollEventThrottle={16}
             onScroll={(e) => {
+              const y = e.nativeEvent.contentOffset.y;
+              currentScrollYRef.current = y;
               if (studentScreen !== 'form') {
-                scrollOffsetsRef.current[studentScreen] = e.nativeEvent.contentOffset.y;
+                scrollOffsetsRef.current[studentScreen] = y;
               }
             }}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
+            onTouchEnd={() => {
+              if (kbHeight > 0) setTimeout(scrollFocusedIntoView, 140);
+            }}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[themeColors.primary]} />}
             contentContainerStyle={{
               padding: 14,
               paddingTop: Math.max(14, insets.top + 8),

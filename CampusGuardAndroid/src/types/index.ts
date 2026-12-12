@@ -50,6 +50,19 @@ export interface StaffMember {
   ph: string;
   cid: string;
   sos: boolean;
+  onLeave?: boolean;
+  leaveApproved?: boolean;
+  leaveUntil?: number | null;
+  leaveReason?: string;
+}
+
+export interface AdminDelegation {
+  active: boolean;
+  staffId: string;
+  staffName: string;
+  allowedFeatures: AdminPane[];
+  expiresAt: number;
+  createdAt: number;
 }
 
 export type ReportStatus = 'Received' | 'In review' | 'Resolved';
@@ -116,8 +129,24 @@ export interface Report {
   clusterCount?: number;
   aiVerification?: AiVerificationResult | null;
   broadcastStatus?: 'NONE' | 'PENDING_ADMIN' | 'AUTO_AI_BROADCAST' | 'ADMIN_APPROVED' | 'DISMISSED';
+  pausedOnLeave?: boolean;
+  urgentReassignRequested?: boolean;
+  offlinePending?: boolean;
   log: ReportLogEntry[];
   chat: ReportChatMessage[];
+}
+
+export interface OfflineQueuedReport {
+  localId: string;
+  collegeCode: string;
+  mod: string;
+  type: string;
+  text: string;
+  loc: string;
+  anon: boolean;
+  photo: string | null;
+  mediaMeta?: MediaMeta | null;
+  createdAt: number;
 }
 
 export interface RidePassenger {
@@ -237,8 +266,8 @@ export interface AdminChatMsg {
 }
 
 export type StudentTab = 'home' | 'mine' | 'sos' | 'profile' | 'care';
-export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers' | 'history';
-export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'smartlib' | 'history' | 'me';
+export type StudentScreen = StudentTab | 'form' | 'walk' | 'call' | 'aid' | 'rides' | 'papers' | 'history' | 'settings';
+export type CoordPane = 'inbox' | 'escalated' | 'done' | 'alerts' | 'smartlib' | 'history' | 'settings' | 'me';
 export type AdminPane =
   | 'overview'
   | 'campus'
@@ -247,6 +276,8 @@ export type AdminPane =
   | 'smartlib'
   | 'ops'
   | 'history'
+  | 'testing'
+  | 'settings'
   | 'insights'
   | 'alerts'
   | 'comms';
@@ -274,4 +305,5 @@ export interface BootstrapPayload {
   ridePools?: RidePool[];
   questionPapers?: QuestionPaper[];
   emergencyBroadcasts?: EmergencyBroadcast[];
+  adminDelegation?: AdminDelegation | null;
 }

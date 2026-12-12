@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, autoAssignUnassigned } = require('../db');
+const { db, autoAssignUnassigned, isStaffAbsent, clearExpiredLeavesAndDelegations } = require('../db');
 const { triage, campusOf, verifyEvidenceAuthenticity } = require('../constants');
 const { mapReport, mapStaffPublic, mapEmergencyBroadcast } = require('../serializers');
 const { authenticate, requireRole } = require('../middleware/auth');
@@ -378,6 +378,44 @@ router.post('/:id/mark-spam', authenticate, requireRole('coordinator', 'admin'),
   pushNotif(collegeCode, 'Spam Filter', `Report ${row.id} ${isSpam ? 'Marked Spam' : 'Restored'}`, reason || 'Updated spam flag.', 'admin', 'admin');
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
   return res.json({ report: mapReport(updated, false) });
+});
+
+router.post('/:id/request-reassign', authenticate, requireRole('student'), (req, res) => {
+  const collegeCode = (req.auth.collegeCode || 'GFIT').toUpperCase();
+  clearExpiredLeavesAndDelegations(collegeCode);
+  const row = db.prepare('SELECT * FROM reports WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!row) return res.status(404).json({ error: 'Report not found' });
+  const now = Date.now();
+  const staffRows = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode);
+  const activeWing = staffRows.filter((s) => s.m === row.mod && !isStaffAbsent(s, now));
+  const log = JSON.parse(row.log_json || '[]');
+  if (activeWing.length > 0) {
+    const openRows = db.prepare("SELECT assigned_to, COUNT(*) as c FROM reports WHERE college_code = ? AND status != 'Resolved' GROUP BY assigned_to").all(collegeCode);
+    const loadMap = Object.fromEntries(openRows.map((x) => [x.assigned_to, x.c]));
+    activeWing.sort((a, b) => (loadMap[a.id] || 0) - (loadMap[b.id] || 0));
+    const nextCoord = activeWing[0];
+    log.push({
+      by: nextCoord.id,
+      t: `Urgent reassignment requested — assigned to ${nextCoord.n} because previous coordinator was on leave.`,
+      time: now,
+      st: 'In review',
+    });
+    const nextStatus = row.status === 'Received' ? 'In review' : row.status;
+    db.prepare(
+      'UPDATE reports SET assigned_to = ?, assigned_ids_json = ?, paused_on_leave = 0, urgent_reassign_requested = 1, status = ?, log_json = ? WHERE id = ?'
+    ).run(nextCoord.id, JSON.stringify([nextCoord.id]), nextStatus, JSON.stringify(log), row.id);
+    const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
+    return res.json({ report: mapReport(updated, true), reassignedTo: mapStaffPublic(nextCoord) });
+  }
+  log.push({
+    by: 'system',
+    t: 'Student requested urgent coordinator reassignment — forwarded to Administration.',
+    time: now,
+    st: row.status,
+  });
+  db.prepare('UPDATE reports SET urgent_reassign_requested = 1, log_json = ? WHERE id = ?').run(JSON.stringify(log), row.id);
+  const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);
+  return res.json({ report: mapReport(updated, true), reassignedTo: null });
 });
 
 router.post('/:id/approve-broadcast', authenticate, requireRole('admin'), (req, res) => {

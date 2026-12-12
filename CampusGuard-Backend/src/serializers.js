@@ -1,4 +1,4 @@
-const { db } = require('./db');
+const { db, clearExpiredLeavesAndDelegations } = require('./db');
 const { CAMPUSES, LOCS, COLLEGE_NAME } = require('./constants');
 
 const mapStudent = (row) =>
@@ -28,6 +28,10 @@ const mapStaffPublic = (row) => ({
   ph: row.ph,
   cid: row.cid,
   sos: Boolean(row.sos),
+  onLeave: Boolean(row.on_leave),
+  leaveApproved: Boolean(row.leave_approved),
+  leaveUntil: row.leave_until ? Number(row.leave_until) : null,
+  leaveReason: row.leave_reason || '',
 });
 
 const mapWing = (row) => ({
@@ -74,6 +78,8 @@ const mapReport = (row, includePrivateReporter = true) => {
     clusterCount: row.cluster_count || 1,
     aiVerification: row.ai_verify_json ? JSON.parse(row.ai_verify_json) : null,
     broadcastStatus: row.broadcast_status || 'NONE',
+    pausedOnLeave: Boolean(row.paused_on_leave),
+    urgentReassignRequested: Boolean(row.urgent_reassign_requested),
     log: JSON.parse(row.log_json || '[]'),
     chat: JSON.parse(row.chat_json || '[]'),
   };
@@ -156,6 +162,20 @@ const mapSos = (row) => ({
 
 function getBootstrapPayload(auth) {
   const collegeCode = (auth.collegeCode || 'GFIT').toUpperCase();
+  clearExpiredLeavesAndDelegations(collegeCode);
+  const delRow = db.prepare('SELECT * FROM admin_delegations WHERE college_code = ?').get(collegeCode);
+  const now = Date.now();
+  const activeDelegation =
+    delRow && Number(delRow.active) === 1 && (!delRow.expires_at || Number(delRow.expires_at) > now)
+      ? {
+          active: true,
+          staffId: delRow.staff_id,
+          staffName: delRow.staff_name || '',
+          allowedFeatures: JSON.parse(delRow.allowed_features || '["overview","campus","reports","history","ops","smartlib"]'),
+          expiresAt: Number(delRow.expires_at),
+          createdAt: Number(delRow.created_at),
+        }
+      : null;
   const wingsRows = db.prepare('SELECT * FROM wings').all();
   const wings = Object.fromEntries(wingsRows.map((w) => [w.key_name, mapWing(w)]));
   const staffRows = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode);
@@ -248,17 +268,31 @@ function getBootstrapPayload(auth) {
   } else if (auth.role === 'coordinator') {
     const me = staffRows.find((s) => s.id === auth.staffId);
     user = me ? mapStaffPublic(me) : null;
-    reports = allReportRows
-      .filter((r) => {
-        const ids = r.assigned_ids_json ? JSON.parse(r.assigned_ids_json) : [];
-        return !r.is_spam && ((Array.isArray(ids) && ids.includes(auth.staffId)) || r.assigned_to === auth.staffId);
-      })
-      .map((r) => mapReport(r, false));
-    if (me && me.sos) {
+    const isActingTempAdmin = Boolean(activeDelegation && activeDelegation.staffId === auth.staffId);
+    reports = isActingTempAdmin
+      ? allReportRows.map((r) => mapReport(r, false))
+      : allReportRows
+          .filter((r) => {
+            const ids = r.assigned_ids_json ? JSON.parse(r.assigned_ids_json) : [];
+            return !r.is_spam && ((Array.isArray(ids) && ids.includes(auth.staffId)) || r.assigned_to === auth.staffId);
+          })
+          .map((r) => mapReport(r, false));
+    if ((me && me.sos) || isActingTempAdmin) {
       sos = db
         .prepare('SELECT * FROM sos_alerts WHERE college_code = ? ORDER BY time DESC LIMIT 50')
         .all(collegeCode)
         .map(mapSos);
+    }
+    if (isActingTempAdmin) {
+      notes = db
+        .prepare('SELECT id, to_staff as "to", time, txt FROM dispatch_notes WHERE college_code = ? ORDER BY idx DESC LIMIT 50')
+        .all(collegeCode);
+      rules = Object.fromEntries(
+        db
+          .prepare('SELECT rule_key, staff_id FROM routing_rules WHERE college_code = ?')
+          .all(collegeCode)
+          .map((x) => [x.rule_key.replace(`${collegeCode}|`, ''), x.staff_id])
+      );
     }
   } else if (auth.role === 'admin') {
     user = { role: 'admin', collegeCode: activeCollege.code, collegeName: activeCollege.name };
@@ -317,6 +351,7 @@ function getBootstrapPayload(auth) {
     ridePools,
     questionPapers,
     emergencyBroadcasts,
+    adminDelegation: activeDelegation,
   };
 }
 

@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { formatPhone, formatTime } from '../../constants/campusData';
 import { StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag } from '../../components/UI';
+import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag, useThemeUI } from '../../components/UI';
 import { StudentHeader } from '../../components/StudentChrome';
 
 export const StudentHomeScreen: React.FC<{
@@ -12,6 +12,8 @@ export const StudentHomeScreen: React.FC<{
   onToggleNotif: () => void;
 }> = ({ onOpenMenu, onToggleNotif }) => {
   const { data, setStudentScreen, setSelectedMod, setLastCreatedReportId, dismissAnnouncement, setPreviewPhoto } = useApp();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const user = (data.user as StudentUser) || { name: 'Student', mobile: '', sid: '' };
 
   const total = data.stats?.totalReports || data.reports.length || 1;
@@ -246,7 +248,7 @@ export const StudentHomeScreen: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',

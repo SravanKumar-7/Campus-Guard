@@ -7,13 +7,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, FONTS } from '../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../constants/theme';
 import { TYPE_ICONS, campusOf, formatTime } from '../constants/campusData';
 import { Report, StudentUser, UserRole } from '../types';
 import { useApp } from '../context/AppContext';
 import { openMapsLocation } from '../native/CampusNative';
 import { StudentHeader } from './StudentChrome';
-import { AppButton, Card, Tag } from './UI';
+import { AppButton, Card, Tag, useThemeUI } from './UI';
 
 type HistoryCategory = 'all' | 'inprogress' | 'solved' | 'report' | 'sos' | 'ride' | 'smartlib';
 
@@ -58,6 +58,8 @@ export const ActivityHistoryView: React.FC<{
   viewerRole: UserRole;
 }> = ({ viewerRole }) => {
   const { data, staffId, setPreviewPhoto } = useApp();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<HistoryCategory>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -433,7 +435,7 @@ export const StudentHistoryScreen: React.FC<{
   </View>
 );
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   heroCard: { marginBottom: 12 },
   eyebrow: { fontFamily: FONTS.sansBold, fontSize: 10.5, letterSpacing: 1, color: COLORS.primary },
   title: { fontFamily: FONTS.sansBold, fontSize: 19, color: COLORS.ink, marginTop: 2 },

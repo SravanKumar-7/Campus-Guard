@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import {
   COLLEGE_NAME,
   COUNSELLING_SLOTS,
@@ -11,14 +11,20 @@ import {
 import { StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, pickImageAsDataUrl } from '../../native/CampusNative';
-import { AppButton, Avatar, Card, GradientBox, SectionLabel, SwitchRow } from '../../components/UI';
+import { AppButton, Avatar, Card, GradientBox, SectionLabel, SwitchRow, useThemeUI } from '../../components/UI';
 import { StudentHeader } from '../../components/StudentChrome';
+
+const useAidStyles = () => {
+  const { colors } = useThemeUI();
+  return React.useMemo(() => makeStyles(colors), [colors]);
+};
 
 export const FirstAidScreen: React.FC<{
   onOpenMenu: () => void;
   onToggleNotif: () => void;
 }> = ({ onOpenMenu, onToggleNotif }) => {
   const { data, setSelectedMod, setStudentScreen } = useApp();
+  const styles = useAidStyles();
   const [query, setQuery] = useState('');
   const [openIdx, setOpenIdx] = useState<number | null>(null);
 
@@ -141,6 +147,7 @@ export const HelplinesScreen: React.FC<{
   onToggleNotif: () => void;
 }> = ({ onOpenMenu, onToggleNotif }) => {
   const { data, bookCounselling } = useApp();
+  const styles = useAidStyles();
 
   return (
     <View>
@@ -241,6 +248,7 @@ export const StudentProfileScreen: React.FC<{
     logout,
     showToast,
   } = useApp();
+  const styles = useAidStyles();
 
   const user = (data.user as StudentUser) || {
     name: 'Student',
@@ -467,7 +475,7 @@ export const StudentProfileScreen: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   callPill: {
     borderWidth: 1,
     borderColor: '#dcdcd5',

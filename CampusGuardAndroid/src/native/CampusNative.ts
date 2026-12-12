@@ -6,6 +6,11 @@ import { MediaMeta } from '../types';
 const NativeBridge = NativeModules.CampusNative as
   | {
       showNotification: (id: number, channelId: string, title: string, body: string, highPriority: boolean) => void;
+      showOngoingNotification: (id: number, channelId: string, title: string, body: string, ongoing: boolean) => void;
+      cancelNotification: (id: number) => void;
+      startLiveLocationService: (title: string, body: string, sosId: string, apiUrl: string, authToken: string, apiKey: string) => void;
+      updateLiveLocationService: (title: string, body: string) => void;
+      stopLiveLocationService: () => void;
       startRingtone: () => void;
       stopRingtone: () => void;
       copyToClipboard: (label: string, text: string) => Promise<boolean>;
@@ -211,6 +216,45 @@ export function showLocalNotification(
       );
     }
   });
+}
+
+export const LIVE_LOCATION_NOTIF_ID = 9910;
+
+export function startPersistentLiveLocationNotification(
+  title: string,
+  body: string,
+  sosId = '',
+  apiUrl = '',
+  authToken = '',
+  apiKey = ''
+) {
+  requestNotificationPermission().then((ok) => {
+    if (!ok) return;
+    if (Platform.OS === 'android' && NativeBridge?.startLiveLocationService) {
+      NativeBridge.startLiveLocationService(title, body, sosId, apiUrl, authToken, apiKey);
+    } else if (NativeBridge?.showOngoingNotification) {
+      NativeBridge.showOngoingNotification(LIVE_LOCATION_NOTIF_ID, 'campusguard_updates', title, body, true);
+    } else {
+      NativeBridge?.showNotification(LIVE_LOCATION_NOTIF_ID, 'campusguard_updates', title, body, false);
+    }
+  });
+}
+
+export function updatePersistentLiveLocationNotification(title: string, body: string) {
+  if (Platform.OS === 'android' && NativeBridge?.updateLiveLocationService) {
+    NativeBridge.updateLiveLocationService(title, body);
+  } else if (NativeBridge?.showOngoingNotification) {
+    NativeBridge.showOngoingNotification(LIVE_LOCATION_NOTIF_ID, 'campusguard_updates', title, body, true);
+  } else {
+    NativeBridge?.showNotification(LIVE_LOCATION_NOTIF_ID, 'campusguard_updates', title, body, false);
+  }
+}
+
+export function stopPersistentLiveLocationNotification() {
+  if (Platform.OS === 'android' && NativeBridge?.stopLiveLocationService) {
+    NativeBridge.stopLiveLocationService();
+  }
+  NativeBridge?.cancelNotification?.(LIVE_LOCATION_NOTIF_ID);
 }
 
 export function startIncomingRingtone() {

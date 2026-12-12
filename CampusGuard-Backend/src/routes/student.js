@@ -1,6 +1,6 @@
 const express = require('express');
-const { db } = require('../db');
-const { mapStudent, getBootstrapPayload } = require('../serializers');
+const { db, applyCoordinatorLeaveStatus, clearExpiredLeavesAndDelegations } = require('../db');
+const { mapStudent, mapStaffPublic, getBootstrapPayload } = require('../serializers');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -99,6 +99,34 @@ router.post('/announcements/dismiss', authenticate, (req, res) => {
   const collegeCode = req.auth.collegeCode || 'GFIT';
   db.prepare('UPDATE announcements SET dismissed = 1 WHERE college_code = ?').run(collegeCode);
   return res.json({ ok: true });
+});
+
+router.post('/coordinator/leave', authenticate, requireRole('coordinator'), (req, res) => {
+  const collegeCode = (req.auth.collegeCode || 'GFIT').toUpperCase();
+  clearExpiredLeavesAndDelegations(collegeCode);
+  const me = db.prepare('SELECT * FROM staff WHERE id = ? AND college_code = ?').get(req.auth.staffId, collegeCode);
+  if (!me) return res.status(404).json({ error: 'Coordinator profile not found' });
+  const nextOnLeave = Boolean(req.body.onLeave);
+  const now = Date.now();
+  if (nextOnLeave && !Number(me.leave_approved)) {
+    return res.status(403).json({
+      error: 'Leave letter verification required: Admin must add you to the On-Leave Verified list first.',
+    });
+  }
+  const reqDays = Math.max(1, Math.min(30, parseInt(req.body.days, 10) || 1));
+  const maxUntil = me.leave_until ? Number(me.leave_until) : now + reqDays * 86400000;
+  const computedUntil = nextOnLeave ? Math.min(maxUntil, now + reqDays * 86400000) : 0;
+  const reason = String(req.body.reason ?? me.leave_reason ?? 'Approved leave').trim();
+  applyCoordinatorLeaveStatus(
+    collegeCode,
+    me,
+    nextOnLeave,
+    nextOnLeave ? Boolean(me.leave_approved) : false,
+    computedUntil,
+    nextOnLeave ? reason : ''
+  );
+  const updated = db.prepare('SELECT * FROM staff WHERE id = ?').get(me.id);
+  return res.json({ staffMember: mapStaffPublic(updated) });
 });
 
 module.exports = router;

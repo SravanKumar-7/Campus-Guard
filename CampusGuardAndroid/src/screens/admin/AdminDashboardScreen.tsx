@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import {
   COLLEGE_NAME,
   buildWaMessage,
@@ -12,10 +12,11 @@ import {
 import { AdminPane } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openMapsLocation, openWhatsApp } from '../../native/CampusNative';
-import { AppButton, Card, GradientBox, Tag, useKeyboardHeight } from '../../components/UI';
+import { AppButton, Card, GradientBox, Tag, useAutoScrollFocusedInput, useKeyboardHeight } from '../../components/UI';
 import { NotificationsModal } from '../../components/StudentChrome';
 import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
 import { ActivityHistoryView } from '../../components/ActivityHistoryView';
+import { SettingsContentPanel } from '../../components/SettingsScreen';
 import {
   AdminCampusStatsPanel,
   AdminOverviewPanel,
@@ -23,9 +24,11 @@ import {
   AdminTeamPanel,
 } from './AdminPanels';
 
-export const AdminDashboardScreen: React.FC = () => {
+export const AdminDashboardScreen: React.FC<{ onExitTempAdmin?: () => void }> = ({ onExitTempAdmin }) => {
   const {
     data,
+    role,
+    staffId,
     adminPane,
     setAdminPane,
     logout,
@@ -39,10 +42,18 @@ export const AdminDashboardScreen: React.FC = () => {
     setPreviewPhoto,
     refreshBootstrap,
     showToast,
+    themeColors,
+    impersonatingTempAdmin,
+    setImpersonatingTempAdmin,
+    adminSetDelegation,
   } = useApp();
 
   const insets = useSafeAreaInsets();
   const kbHeight = useKeyboardHeight();
+  const scrollRef = useRef<any>(null);
+  const scrollYRef = useRef(0);
+  const scrollFocusedIntoView = useAutoScrollFocusedInput(scrollRef, scrollYRef, kbHeight);
+  const styles = React.useMemo(() => makeStyles(themeColors), [themeColors]);
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -51,6 +62,22 @@ export const AdminDashboardScreen: React.FC = () => {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
 
+  const activeDelegation =
+    data.adminDelegation &&
+    data.adminDelegation.active &&
+    (!data.adminDelegation.expiresAt || data.adminDelegation.expiresAt > Date.now())
+      ? data.adminDelegation
+      : null;
+  const isActingCoordinator = role === 'coordinator' && Boolean(staffId && activeDelegation?.staffId === staffId);
+  const isReadOnlyTempAdmin = impersonatingTempAdmin || isActingCoordinator;
+
+  const [proxyStaffId, setProxyStaffId] = useState<string>(activeDelegation?.staffId || data.staff[0]?.id || '');
+  const [proxyFeatures, setProxyFeatures] = useState<AdminPane[]>(
+    activeDelegation?.allowedFeatures?.length
+      ? activeDelegation.allowedFeatures
+      : ['overview', 'campus', 'reports', 'history', 'smartlib', 'ops']
+  );
+
   const R = data.reports;
   const open = R.filter((r) => r.status !== 'Resolved');
   const actSos = data.sos.filter((s) => s.status === 'Active');
@@ -58,7 +85,7 @@ export const AdminDashboardScreen: React.FC = () => {
   const keyStaff = data.staff.slice(0, 4);
   const nm = (id: string) => data.staff.find((s) => s.id === id)?.n || 'Unassigned';
 
-  const navItems: Array<{ key: AdminPane; icon: string; label: string; badge?: number }> = [
+  const allNavItems: Array<{ key: AdminPane; icon: string; label: string; badge?: number }> = [
     { key: 'overview', icon: '📊', label: 'Overview' },
     { key: 'campus', icon: '🗺️', label: 'Campus Stats' },
     { key: 'reports', icon: '📋', label: 'All Reports', badge: R.length },
@@ -66,10 +93,22 @@ export const AdminDashboardScreen: React.FC = () => {
     { key: 'team', icon: '👥', label: 'Teams & Rules' },
     { key: 'ops', icon: '🚨', label: 'Safety Ops', badge: actSos.length || undefined },
     { key: 'smartlib', icon: '📚', label: 'SmartLib Materials', badge: (data.questionPapers || []).length },
+    { key: 'testing', icon: '🧪', label: 'Testing & Proxy' },
     { key: 'insights', icon: '🤖', label: 'AI Insights' },
     { key: 'alerts', icon: '📲', label: 'WhatsApp Alerts', badge: data.notes.length },
     { key: 'comms', icon: '📢', label: 'Announcements' },
+    { key: 'settings', icon: '⚙️', label: 'Settings' },
   ];
+  const allowedSet = new Set<AdminPane>(
+    activeDelegation?.allowedFeatures?.length
+      ? activeDelegation.allowedFeatures
+      : proxyFeatures.length
+        ? proxyFeatures
+        : ['overview', 'campus', 'reports', 'history']
+  );
+  const navItems = isReadOnlyTempAdmin
+    ? allNavItems.filter((item) => allowedSet.has(item.key))
+    : allNavItems;
 
   const renderOps = () => (
     <View>
@@ -97,7 +136,7 @@ export const AdminDashboardScreen: React.FC = () => {
                   <Tag label={s.status} tone={s.status === 'Active' ? 'High' : 'Low'} />
                 </View>
               </View>
-              {s.status === 'Active' ? (
+              {s.status === 'Active' && !isReadOnlyTempAdmin ? (
                 <AppButton title="Mark Handled" small onPress={() => resolveSos(s.id)} />
               ) : null}
             </View>
@@ -193,13 +232,15 @@ export const AdminDashboardScreen: React.FC = () => {
                   AI Check: {r.aiVerification.status} ({r.aiVerification.confidence}%) — {r.aiVerification.reason}
                 </Text>
               ) : null}
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <AppButton title="✓ Approve & Broadcast" small variant="red" onPress={() => approveReportBroadcast(r.id)} />
-                <AppButton title="✕ Dismiss" small variant="ghost" onPress={() => rejectReportBroadcast(r.id)} />
-                {r.photo && !r.mediaMeta?.isVideo ? (
-                  <AppButton title="View Photo" small variant="ghost" onPress={() => setPreviewPhoto(r.photo)} />
-                ) : null}
-              </View>
+              {!isReadOnlyTempAdmin ? (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                  <AppButton title="✓ Approve & Broadcast" small variant="red" onPress={() => approveReportBroadcast(r.id)} />
+                  <AppButton title="✕ Dismiss" small variant="ghost" onPress={() => rejectReportBroadcast(r.id)} />
+                  {r.photo && !r.mediaMeta?.isVideo ? (
+                    <AppButton title="View Photo" small variant="ghost" onPress={() => setPreviewPhoto(r.photo)} />
+                  ) : null}
+                </View>
+              ) : null}
             </View>
           ))
         )}
@@ -228,7 +269,9 @@ export const AdminDashboardScreen: React.FC = () => {
                     {b.verifiedBy === 'AI_EVIDENCE_ENGINE' ? `🤖 AI Auto-Verified (${b.aiConfidence}%)` : '🛡️ Admin Approved'} · {b.reportCount} report(s)
                   </Text>
                 </View>
-                <AppButton title="Resolve Alert" small onPress={() => resolveEmergencyBroadcast(b.id)} />
+                {!isReadOnlyTempAdmin ? (
+                  <AppButton title="Resolve Alert" small onPress={() => resolveEmergencyBroadcast(b.id)} />
+                ) : null}
               </View>
             ))
         )}
@@ -406,9 +449,162 @@ export const AdminDashboardScreen: React.FC = () => {
     </Card>
   );
 
+  const delegatableFeatures: Array<{ key: AdminPane; label: string }> = [
+    { key: 'overview', label: '📊 Overview' },
+    { key: 'campus', label: '🗺️ Campus Stats' },
+    { key: 'reports', label: '📋 Reports & CSV Export' },
+    { key: 'history', label: '🕒 Full History' },
+    { key: 'smartlib', label: '📚 SmartLib View' },
+    { key: 'ops', label: '🚨 Safety Ops' },
+    { key: 'insights', label: '🤖 AI Insights' },
+    { key: 'alerts', label: '📲 WhatsApp Alerts' },
+  ];
+
+  const renderTestingPanel = () => {
+    const selectedProxy = data.staff.find((s) => s.id === proxyStaffId) || data.staff[0];
+    return (
+      <View>
+        <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.primary }}>
+          <View style={[styles.rowBetween, { marginBottom: 6 }]}>
+            <Text style={styles.cardH3}>🎭 1-Day Temporary Admin &amp; Impersonation</Text>
+            <Tag label={activeDelegation ? 'Proxy Active (24h)' : 'Inactive'} tone={activeDelegation ? 'Low' : 'Medium'} />
+          </View>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
+            If you are away for a day, assign a trusted coordinator as Acting Temporary Admin and select only the sections they are allowed to view. Temporary Admin is strictly Read-Only and can download the CSV file without changing any settings or assignments.
+          </Text>
+
+          {activeDelegation ? (
+            <View style={{ padding: 10, borderRadius: 12, backgroundColor: '#eef2ff', marginBottom: 12 }}>
+              <Text style={styles.bold}>
+                Active Proxy: {activeDelegation.staffName}
+              </Text>
+              <Text style={styles.muted}>
+                Valid until {new Date(activeDelegation.expiresAt).toLocaleString()} · Sections: {activeDelegation.allowedFeatures.join(', ')}
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={[styles.bold, { marginBottom: 6 }]}>1. Assign Coordinator for 1 Day</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {data.staff.map((s) => {
+                const active = (selectedProxy?.id || '') === s.id;
+                return (
+                  <TouchableOpacity
+                    key={s.id}
+                    onPress={() => setProxyStaffId(s.id)}
+                    style={[
+                      styles.chip,
+                      active && { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+                    ]}
+                  >
+                    <Text style={[styles.chipTxt, active && { color: '#fff' }]}>
+                      {s.n} ({data.wings[s.m]?.n || s.m})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+
+          <Text style={[styles.bold, { marginBottom: 6 }]}>2. Enable Viewable Sections for Temp Admin</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+            {delegatableFeatures.map((f) => {
+              const checked = proxyFeatures.includes(f.key);
+              return (
+                <TouchableOpacity
+                  key={f.key}
+                  onPress={() =>
+                    setProxyFeatures((prev) =>
+                      prev.includes(f.key) ? prev.filter((x) => x !== f.key) : [...prev, f.key]
+                    )
+                  }
+                  style={[
+                    styles.chip,
+                    checked && { backgroundColor: COLORS.inkDark, borderColor: COLORS.inkDark },
+                  ]}
+                >
+                  <Text style={[styles.chipTxt, checked && { color: '#fff' }]}>
+                    {checked ? '☑ ' : '☐ '}
+                    {f.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <AppButton
+              title="✓ Assign 1-Day Temp Admin"
+              small
+              onPress={async () => {
+                if (!selectedProxy) return;
+                await adminSetDelegation({
+                  active: true,
+                  staffId: selectedProxy.id,
+                  allowedFeatures: proxyFeatures.length ? proxyFeatures : ['overview', 'reports'],
+                  days: 1,
+                });
+              }}
+            />
+            <AppButton
+              title="🎭 Impersonate Temp View"
+              small
+              variant="ghost"
+              onPress={() => {
+                const firstAllowed = proxyFeatures[0] || activeDelegation?.allowedFeatures?.[0] || 'overview';
+                setImpersonatingTempAdmin(true);
+                setAdminPane(firstAllowed);
+                showToast('Switched to Temp Admin View (Read-Only + CSV)');
+              }}
+            />
+            {activeDelegation ? (
+              <AppButton
+                title="✕ Revoke Proxy"
+                small
+                variant="red"
+                onPress={() => adminSetDelegation({ active: false })}
+              />
+            ) : null}
+          </View>
+        </Card>
+
+        <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.green }}>
+          <Text style={styles.cardH3}>🧪 Admin Testing &amp; Diagnostics</Text>
+          <Text style={[styles.muted, { marginTop: 4, marginBottom: 10 }]}>
+            Verify live server sync, coordinator leave verification status, and read-only proxy permissions.
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <AppButton
+              title="🔄 Test Live Server Sync"
+              small
+              variant="ghost"
+              onPress={async () => {
+                const ok = await refreshBootstrap();
+                showToast(ok ? '✓ Live Cloud Sync OK' : 'Offline — Local cache active');
+              }}
+            />
+            <AppButton
+              title="📋 Manage Coordinator Leaves"
+              small
+              variant="ghost"
+              onPress={() => setAdminPane('team')}
+            />
+            <AppButton
+              title="📥 Open Reports & Export CSV"
+              small
+              onPress={() => setAdminPane('reports')}
+            />
+          </View>
+        </Card>
+      </View>
+    );
+  };
+
   const prompts = ['High priority summary', 'Which block has most reports?', 'Pending SOS & escalations', 'Resolution rate'];
 
-  const activePaneObj = navItems.find((i) => i.key === adminPane) || navItems[0];
+  const effectivePane = navItems.some((i) => i.key === adminPane) ? adminPane : navItems[0]?.key || 'overview';
+  const activePaneObj = navItems.find((i) => i.key === effectivePane) || navItems[0] || allNavItems[0];
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -418,10 +614,18 @@ export const AdminDashboardScreen: React.FC = () => {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    <View style={{ flex: 1, backgroundColor: themeColors.bg }}>
       <ScrollView
+        ref={scrollRef}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        onTouchEnd={() => {
+          if (kbHeight > 0) setTimeout(scrollFocusedIntoView, 140);
+        }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[COLORS.primary]} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={[themeColors.primary]} />}
         contentContainerStyle={{
           padding: 14,
           paddingTop: Math.max(14, insets.top + 8),
@@ -457,19 +661,53 @@ export const AdminDashboardScreen: React.FC = () => {
           </Text>
         </GradientBox>
 
-        {adminPane === 'overview' && <AdminOverviewPanel />}
-        {adminPane === 'campus' && <AdminCampusStatsPanel />}
-        {adminPane === 'reports' && <AdminReportsPanel />}
-        {adminPane === 'history' && <ActivityHistoryView viewerRole="admin" />}
-        {adminPane === 'team' && <AdminTeamPanel />}
-        {adminPane === 'ops' && renderOps()}
-        {adminPane === 'smartlib' && <SmartLibManagerPanel />}
-        {adminPane === 'insights' && renderInsights()}
-        {adminPane === 'alerts' && renderWhatsApp()}
-        {adminPane === 'comms' && renderComms()}
+        {isReadOnlyTempAdmin ? (
+          <Card style={{ borderLeftWidth: 5, borderLeftColor: COLORS.amber, backgroundColor: '#fffbeb', marginBottom: 12 }}>
+            <View style={[styles.rowBetween, { gap: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bold}>
+                  {impersonatingTempAdmin ? '🎭 Impersonate Mode (Temp Admin Preview)' : '🛡️ 1-Day Acting Temp Admin'}
+                </Text>
+                <Text style={styles.muted}>
+                  Read-only access enabled for selected sections + .CSV download. Changes are locked.
+                </Text>
+              </View>
+              <AppButton
+                title="Exit"
+                small
+                variant="red"
+                onPress={() => {
+                  if (impersonatingTempAdmin) {
+                    setImpersonatingTempAdmin(false);
+                    setAdminPane('testing');
+                  } else if (onExitTempAdmin) {
+                    onExitTempAdmin();
+                  } else {
+                    logout();
+                  }
+                }}
+              />
+            </View>
+          </Card>
+        ) : null}
+
+        {effectivePane === 'overview' && <AdminOverviewPanel />}
+        {effectivePane === 'campus' && <AdminCampusStatsPanel />}
+        {effectivePane === 'reports' && <AdminReportsPanel readOnly={isReadOnlyTempAdmin} />}
+        {effectivePane === 'history' && <ActivityHistoryView viewerRole="admin" />}
+        {effectivePane === 'team' && !isReadOnlyTempAdmin && <AdminTeamPanel />}
+        {effectivePane === 'testing' && !isReadOnlyTempAdmin && renderTestingPanel()}
+        {effectivePane === 'ops' && renderOps()}
+        {effectivePane === 'smartlib' && <SmartLibManagerPanel readOnly={isReadOnlyTempAdmin} />}
+        {effectivePane === 'settings' && (
+          <SettingsContentPanel onOpenHistory={() => setAdminPane('history')} />
+        )}
+        {effectivePane === 'insights' && renderInsights()}
+        {effectivePane === 'alerts' && renderWhatsApp()}
+        {effectivePane === 'comms' && !isReadOnlyTempAdmin && renderComms()}
       </ScrollView>
 
-      {!chatOpen ? (
+      {!chatOpen && !isReadOnlyTempAdmin ? (
         <TouchableOpacity
           activeOpacity={0.9}
           onPress={() => setChatOpen(true)}
@@ -596,7 +834,7 @@ export const AdminDashboardScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   hero: {
     padding: 20,
     marginBottom: 16,
@@ -907,6 +1145,19 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontFamily: FONTS.sansBold,
     fontSize: 11,
+  },
+  chip: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: COLORS.lineAlt,
+    backgroundColor: COLORS.card,
+  },
+  chipTxt: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 12,
+    color: COLORS.ink,
   },
   drawerFoot: {
     paddingTop: 10,

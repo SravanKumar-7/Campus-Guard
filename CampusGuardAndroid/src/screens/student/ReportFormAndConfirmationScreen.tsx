@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import {
   COLLEGE_NAME,
   LOCS,
@@ -13,7 +13,7 @@ import {
 import { MediaMeta } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openWhatsApp, pickMediaEvidence } from '../../native/CampusNative';
-import { AppButton, Card, SwitchRow, Tag } from '../../components/UI';
+import { AppButton, Card, SwitchRow, Tag, useThemeUI } from '../../components/UI';
 
 export const ReportFormScreen: React.FC = () => {
   const {
@@ -25,6 +25,8 @@ export const ReportFormScreen: React.FC = () => {
     submitReport,
     showToast,
   } = useApp();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   const wing = data.wings[selectedMod] || Object.values(data.wings)[0];
   const [issueType, setIssueType] = useState<string>('');
@@ -262,6 +264,8 @@ export const ReportFormScreen: React.FC = () => {
 
 export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportId }) => {
   const { data, setLastCreatedReportId } = useApp();
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const r = data.reports.find((x) => x.id === reportId);
   if (!r) return null;
   const assignedList = r.assignedIds?.length
@@ -393,7 +397,7 @@ export const ReportConfirmationView: React.FC<{ reportId: string }> = ({ reportI
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -447,15 +451,15 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderColor: '#dcdcd5',
-    backgroundColor: '#ffffff',
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.card,
     borderRadius: 10,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },
   chipOn: {
-    backgroundColor: COLORS.inkDark,
-    borderColor: COLORS.inkDark,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   chipTxt: {
     fontFamily: FONTS.sansMedium,
@@ -475,8 +479,8 @@ const styles = StyleSheet.create({
     width: '31%',
     minHeight: 74,
     borderWidth: 1,
-    borderColor: '#e2e2dc',
-    backgroundColor: '#ffffff',
+    borderColor: COLORS.line,
+    backgroundColor: COLORS.card,
     borderRadius: 14,
     paddingVertical: 11,
     paddingHorizontal: 6,
@@ -485,8 +489,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   bigBtnOn: {
-    backgroundColor: COLORS.inkDark,
-    borderColor: COLORS.inkDark,
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   bigBtnTxt: {
     fontFamily: FONTS.sansSemiBold,
@@ -496,9 +500,9 @@ const styles = StyleSheet.create({
   },
   textarea: {
     borderWidth: 1,
-    borderColor: '#e3e8f2',
+    borderColor: COLORS.line,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     padding: 13,
     minHeight: 100,
     fontFamily: FONTS.sans,
@@ -520,10 +524,10 @@ const styles = StyleSheet.create({
   dropBox: {
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: '#cbd5e1',
+    borderColor: COLORS.line,
     borderRadius: 14,
     padding: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     marginBottom: 12,
   },
   previewImg: {

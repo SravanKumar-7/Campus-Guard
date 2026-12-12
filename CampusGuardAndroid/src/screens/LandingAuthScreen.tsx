@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   ScrollView,
@@ -9,12 +9,12 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS, FONTS } from '../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../constants/theme';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../constants/campusData';
 import { CollegeInfo } from '../types';
 import { useApp } from '../context/AppContext';
 import { getApiBaseUrl, setApiBaseUrl } from '../services/api';
-import { AppButton, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../components/UI';
+import { AppButton, Card, GradientBox, SectionLabel, Tag, useAutoScrollFocusedInput, useKeyboardHeight } from '../components/UI';
 
 const TEMP_CREDS: Record<
   string,
@@ -56,9 +56,16 @@ export const LandingAuthScreen: React.FC = () => {
     showToast,
     otaVersion,
     checkAppUpdate,
+    darkMode,
+    toggleDarkMode,
+    themeColors,
   } = useApp();
   const insets = useSafeAreaInsets();
   const kbHeight = useKeyboardHeight();
+  const authScrollRef = useRef<any>(null);
+  const authScrollYRef = useRef(0);
+  const scrollFocusedIntoView = useAutoScrollFocusedInput(authScrollRef, authScrollYRef, kbHeight);
+  const styles = React.useMemo(() => makeStyles(themeColors), [themeColors]);
 
   const [step, setStep] = useState<'land' | 'form'>('land');
   const [tab, setTab] = useState<'student' | 'coord' | 'college'>('student');
@@ -186,9 +193,17 @@ export const LandingAuthScreen: React.FC = () => {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <Text style={{ fontFamily: FONTS.sans, fontSize: 12, color: COLORS.muted, marginBottom: 10 }}>
+          <Text style={{ fontFamily: FONTS.sans, fontSize: 12, color: themeColors.muted, marginBottom: 10 }}>
             Installed App Version: v{APP_VERSION_NAME} (Build {APP_VERSION_CODE}{otaVersion > 0 ? ` · Live OTA #${otaVersion}` : ''})
           </Text>
+          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 10 }}>
+            <AppButton
+              title={darkMode ? '☀️ Switch to Light Mode' : '🌙 Switch to Dark Mode'}
+              small
+              variant="ghost"
+              onPress={() => toggleDarkMode()}
+            />
+          </View>
           <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <AppButton
               title="🔄 Check Update"
@@ -223,7 +238,15 @@ export const LandingAuthScreen: React.FC = () => {
     const demoSid = temp.studentSid;
     return (
       <ScrollView
-        style={{ flex: 1, backgroundColor: COLORS.bg }}
+        ref={authScrollRef}
+        style={{ flex: 1, backgroundColor: themeColors.bg }}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          authScrollYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        onTouchEnd={() => {
+          if (kbHeight > 0) setTimeout(scrollFocusedIntoView, 140);
+        }}
         contentContainerStyle={{
           padding: 16,
           paddingTop: Math.max(16, insets.top + 10),
@@ -542,7 +565,7 @@ export const LandingAuthScreen: React.FC = () => {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: COLORS.bg }}
+      style={{ flex: 1, backgroundColor: themeColors.bg }}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         padding: 14,
@@ -639,12 +662,12 @@ export const LandingAuthScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   ltop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.line,
     borderRadius: 16,
@@ -657,7 +680,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: COLORS.line,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -665,9 +688,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: '#dfe3f5',
+    borderColor: COLORS.line,
     borderRadius: 14,
     padding: 12,
     marginTop: 10,
@@ -678,11 +701,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 12,
     marginBottom: 8,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
   },
   collegeItemActive: {
     borderColor: COLORS.primary,
-    backgroundColor: '#f5f6ff',
+    backgroundColor: COLORS.bgSoft,
   },
   hero: {
     padding: 22,
@@ -856,9 +879,9 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#e3e8f2',
+    borderColor: COLORS.line,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: COLORS.card,
     paddingHorizontal: 13,
     paddingVertical: 11,
     marginBottom: 12,

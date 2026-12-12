@@ -1,10 +1,75 @@
 const express = require('express');
-const { db, autoAssignUnassigned } = require('../db');
+const { db, autoAssignUnassigned, applyCoordinatorLeaveStatus, clearExpiredLeavesAndDelegations } = require('../db');
 const { CAMPUSES, LOCS, COLLEGE_NAME, campusOf, sha256 } = require('../constants');
 const { mapStaffPublic, mapWing } = require('../serializers');
 const { authenticate, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
+
+function requireAdminOrTempCsv(req, res, next) {
+  if (req.auth?.role === 'admin') return next();
+  const collegeCode = (req.auth?.collegeCode || 'GFIT').toUpperCase();
+  clearExpiredLeavesAndDelegations(collegeCode);
+  const del = db.prepare('SELECT * FROM admin_delegations WHERE college_code = ?').get(collegeCode);
+  const isActingTempAdmin = Boolean(
+    req.auth?.role === 'coordinator' &&
+      req.auth?.staffId &&
+      del &&
+      Number(del.active) === 1 &&
+      del.staff_id === req.auth.staffId &&
+      (!del.expires_at || Number(del.expires_at) > Date.now())
+  );
+  if (isActingTempAdmin && req.method === 'GET' && req.path === '/export-csv') {
+    return next();
+  }
+  return res.status(403).json({
+    error: isActingTempAdmin
+      ? 'Read-only Temporary Admin: only viewing allowed sections and downloading CSV are permitted.'
+      : 'Insufficient role permissions',
+  });
+}
+
+router.post('/delegation', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = (req.auth.collegeCode || 'GFIT').toUpperCase();
+  const active = Boolean(req.body.active);
+  const staffId = String(req.body.staffId || '').trim();
+  const allowedFeatures = Array.isArray(req.body.allowedFeatures)
+    ? req.body.allowedFeatures
+    : ['overview', 'campus', 'reports', 'history', 'ops', 'smartlib'];
+  const days = Math.max(1, Math.min(7, parseInt(req.body.days, 10) || 1));
+  const now = Date.now();
+  let staffName = '';
+  if (active) {
+    if (!staffId) return res.status(400).json({ error: 'Select a coordinator to assign as Temporary Admin' });
+    const stf = db.prepare('SELECT id, n FROM staff WHERE id = ? AND college_code = ?').get(staffId, collegeCode);
+    if (!stf) return res.status(404).json({ error: 'Selected coordinator not found' });
+    staffName = stf.n;
+  }
+  const expiresAt = active ? now + days * 86400000 : 0;
+  db.prepare(
+    `INSERT INTO admin_delegations (college_code, active, staff_id, staff_name, allowed_features, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(college_code) DO UPDATE SET active = excluded.active, staff_id = excluded.staff_id, staff_name = excluded.staff_name, allowed_features = excluded.allowed_features, expires_at = excluded.expires_at, created_at = excluded.created_at`
+  ).run(collegeCode, active ? 1 : 0, active ? staffId : '', staffName, JSON.stringify(allowedFeatures), expiresAt, now);
+  return res.json({
+    adminDelegation: active ? { active: true, staffId, staffName, allowedFeatures, expiresAt, createdAt: now } : null,
+  });
+});
+
+router.post('/staff/:id/leave', authenticate, requireRole('admin'), (req, res) => {
+  const collegeCode = (req.auth.collegeCode || 'GFIT').toUpperCase();
+  const stf = db.prepare('SELECT * FROM staff WHERE id = ? AND college_code = ?').get(req.params.id, collegeCode);
+  if (!stf) return res.status(404).json({ error: 'Coordinator not found' });
+  const leaveApproved = Boolean(req.body.leaveApproved);
+  const onLeave = leaveApproved && Boolean(req.body.onLeave);
+  const days = Math.max(1, Math.min(30, parseInt(req.body.days, 10) || 1));
+  const now = Date.now();
+  const leaveUntil = leaveApproved ? now + days * 86400000 : 0;
+  const reason = String(req.body.leaveReason || (leaveApproved ? `Verified leave (${days} day${days > 1 ? 's' : ''})` : '')).trim();
+  applyCoordinatorLeaveStatus(collegeCode, stf, onLeave, leaveApproved, leaveUntil, reason);
+  const staff = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode).map(mapStaffPublic);
+  return res.json({ staff });
+});
 
 router.post('/rebalance', authenticate, requireRole('admin'), (req, res) => {
   const collegeCode = req.auth.collegeCode || 'GFIT';
@@ -146,7 +211,7 @@ router.post('/announcements', authenticate, requireRole('admin'), (req, res) => 
   return res.status(201).json({ ann: { text, time: now }, annDismissed: false });
 });
 
-router.get('/export-csv', authenticate, requireRole('admin'), (req, res) => {
+router.get('/export-csv', authenticate, requireAdminOrTempCsv, (req, res) => {
   const collegeCode = req.auth.collegeCode || 'GFIT';
   const wings = Object.fromEntries(db.prepare('SELECT key_name, n FROM wings').all().map((w) => [w.key_name, w.n]));
   const staff = Object.fromEntries(

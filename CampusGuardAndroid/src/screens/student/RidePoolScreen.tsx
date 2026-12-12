@@ -9,13 +9,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, FONTS } from '../../constants/theme';
+import { COLORS, FONTS, ThemePalette } from '../../constants/theme';
 import { formatTime } from '../../constants/campusData';
 import { RidePool, StudentUser } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { dialNumber, openWhatsApp } from '../../native/CampusNative';
 import { StudentHeader } from '../../components/StudentChrome';
-import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight } from '../../components/UI';
+import { AppButton, Avatar, Card, GradientBox, SectionLabel, Tag, useKeyboardHeight, useThemeUI } from '../../components/UI';
 
 export const RidePoolScreen: React.FC<{
   onOpenMenu: () => void;
@@ -33,6 +33,8 @@ export const RidePoolScreen: React.FC<{
   } = useApp();
   const user = data.user as StudentUser | null;
   const currentSid = user?.sid || '';
+  const { colors } = useThemeUI();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const kbHeight = useKeyboardHeight();
 
   const [modeFilter, setModeFilter] = useState<'All' | 'Car' | 'Bike'>('All');
@@ -469,7 +471,7 @@ export const RidePoolScreen: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const makeStyles = (COLORS: ThemePalette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   scroll: { padding: 14, gap: 12 },
   heroCard: { padding: 16 },
