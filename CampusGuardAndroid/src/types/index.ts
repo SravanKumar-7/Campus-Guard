@@ -77,6 +77,31 @@ export interface MediaMeta {
   duration?: number;
   isVideo?: boolean;
   uri?: string;
+  captureSource?: 'LIVE_CAMERA' | 'LIVE_VIDEO' | 'LIVE_AUDIO' | 'GALLERY' | string;
+  capturedAt?: number;
+  mediaPhash?: string;
+  hasCameraExif?: boolean;
+  exifMake?: string;
+  exifModel?: string;
+  exifDate?: string;
+  motionVariance?: number;
+  mlLabels?: Array<{ label: string; confidence: number }>;
+  nearbyBssids?: string[];
+  location?: { lat: number; lng: number; live: boolean; isMock?: boolean; accuracy?: number };
+}
+
+export interface AudioMeta {
+  fileName?: string;
+  mimeType?: string;
+  durationMs?: number;
+  avgRms?: number;
+  peakAmplitude?: number;
+  silenceRatio?: number;
+  ambientNoiseDetected?: boolean;
+  motionVariance?: number;
+  capturedAt?: number;
+  uri?: string;
+  location?: { lat: number; lng: number; live: boolean; isMock?: boolean };
 }
 
 export interface AiVerificationResult {
@@ -98,6 +123,9 @@ export interface ReportLogEntry {
 
 export interface ReportChatMessage {
   f: string;
+  senderName?: string;
+  senderRole?: 'student' | 'coordinator' | string;
+  senderId?: string;
   t: string;
   time?: number;
 }
@@ -126,6 +154,11 @@ export interface Report {
   lang: string;
   rate?: number | null;
   mediaMeta?: MediaMeta | null;
+  mediaPhash?: string;
+  audioData?: string | null;
+  audioMeta?: AudioMeta | null;
+  descriptionAnalysis?: { score: number; authentic: boolean; reason: string } | null;
+  forensics?: any;
   clusterCount?: number;
   aiVerification?: AiVerificationResult | null;
   broadcastStatus?: 'NONE' | 'PENDING_ADMIN' | 'AUTO_AI_BROADCAST' | 'ADMIN_APPROVED' | 'DISMISSED';
@@ -146,6 +179,8 @@ export interface OfflineQueuedReport {
   anon: boolean;
   photo: string | null;
   mediaMeta?: MediaMeta | null;
+  audioData?: string | null;
+  audioMeta?: AudioMeta | null;
   createdAt: number;
 }
 

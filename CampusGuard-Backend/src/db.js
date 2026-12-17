@@ -282,6 +282,14 @@ function ensureCollegeCodeColumns() {
   addCol('staff', 'leave_reason', "TEXT DEFAULT ''");
   addCol('reports', 'paused_on_leave', 'INTEGER DEFAULT 0');
   addCol('reports', 'urgent_reassign_requested', 'INTEGER DEFAULT 0');
+  addCol('reports', 'media_phash', "TEXT DEFAULT ''");
+  addCol('reports', 'audio_data', 'TEXT');
+  addCol('reports', 'audio_meta_json', 'TEXT');
+  addCol('reports', 'description_analysis_json', 'TEXT');
+  addCol('reports', 'forensics_json', 'TEXT');
+  addCol('colleges', 'geofence_polygon', "TEXT DEFAULT '[]'");
+  addCol('colleges', 'block_coords_json', "TEXT DEFAULT '{}'");
+  addCol('colleges', 'wifi_bssids_json', "TEXT DEFAULT '{}'");
 }
 
 function pickLeastBusyCoordinator(modKey, collegeCode) {

@@ -139,7 +139,77 @@ function triage(mod: string, type: string, text: string) {
   return { p, tag: tags[mod] || 'General', lang };
 }
 
-function verifyEvidenceAuthenticity({ type, text, photo, mediaMeta, clusterCount = 1 }: any) {
+function analyzeDescription(mod: string, type: string, text: string) {
+  const clean = String(text || '').trim();
+  const s = `${type || ''} ${clean}`.toLowerCase();
+  const words = clean.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  const uniqueWords = new Set(words);
+  const tr = triage(mod, type, clean);
+  const hasDetail = words.length >= 5 && uniqueWords.size >= 4;
+  const hasUrgencyCue = /urgent|immediately|help|danger|fire|smoke|bleed|harass|stalk|trap|emergency|spark|threat|assault/.test(s);
+  const score = Math.min(99, 55 + Math.min(words.length, 15) * 2 + (uniqueWords.size >= 5 ? 10 : 0) + (hasUrgencyCue ? 10 : 0));
+  return {
+    score,
+    authentic: words.length >= 2 && !/(.)\1{5,}/.test(clean),
+    hasDetail,
+    hasUrgencyCue,
+    priority: tr.p,
+    tag: tr.tag,
+    lang: tr.lang,
+    reason: hasDetail
+      ? `Clear ${tr.lang} incident description (${words.length} words, ${tr.tag}).`
+      : `Brief description (${words.length} words) — classified as ${tr.p} priority.`,
+  };
+}
+
+function hammingDistanceHex(hexA: string, hexB: string): number {
+  if (!hexA || !hexB || hexA.length !== hexB.length) return 64;
+  let dist = 0;
+  for (let i = 0; i < hexA.length; i++) {
+    const xor = parseInt(hexA[i], 16) ^ parseInt(hexB[i], 16);
+    if (!Number.isNaN(xor)) dist += xor.toString(2).split('1').length - 1;
+  }
+  return dist;
+}
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function pointInPolygon(lat: number, lng: number, polygon: any): boolean | null {
+  if (!Array.isArray(polygon) || polygon.length < 3) return null;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = Number(polygon[i][0]);
+    const yi = Number(polygon[i][1]);
+    const xj = Number(polygon[j][0]);
+    const yj = Number(polygon[j][1]);
+    const intersect = (yi > lng) !== (yj > lng) && lat < ((xj - xi) * (lng - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function verifyEvidenceAuthenticity({
+  type,
+  text,
+  photo,
+  audioData,
+  mediaMeta,
+  audioMeta,
+  clusterCount = 1,
+  collegeGeo = null,
+  existingPhashes = [],
+  mlLayer2Result = null,
+  tieBreakerResult = null,
+  reportedLoc = '',
+}: any) {
+  const now = Date.now();
   const combined = `${type || ''} ${text || ''}`.toLowerCase();
   const isCriticalEmergency =
     /fire|smoke|blast|explosion|spark|short circuit|collapse|assault|weapon|unconscious|faint|bleed|emergency|accident|అగ్ని|మంట|आग/.test(
@@ -151,36 +221,164 @@ function verifyEvidenceAuthenticity({ type, text, photo, mediaMeta, clusterCount
   const width = Number(mediaMeta?.width || 0);
   const height = Number(mediaMeta?.height || 0);
   const isVideo = Boolean(mediaMeta?.isVideo || mimeType.startsWith('video/'));
+  const hasAudio = Boolean(audioData || audioMeta?.uri || audioMeta?.durationMs);
+  const hasVisualMedia = Boolean(photo || mediaMeta?.uri || isVideo);
+  const hasMedia = hasVisualMedia || hasAudio;
+
+  const captureSource = String(mediaMeta?.captureSource || (hasAudio && !hasVisualMedia ? 'LIVE_AUDIO' : '')).toUpperCase();
+  const isGallery = captureSource === 'GALLERY';
+  const capturedAt = Number(mediaMeta?.capturedAt || audioMeta?.capturedAt || 0);
+  const isStaleCapture = capturedAt > 0 && now - capturedAt > 120000;
+  const mediaPhash = String(mediaMeta?.mediaPhash || '').trim().toLowerCase();
+  const dupMatch = mediaPhash
+    ? (existingPhashes || []).find((entry: any) => entry.phash && hammingDistanceHex(entry.phash, mediaPhash) <= 6)
+    : null;
+
+  const locObj = mediaMeta?.location || audioMeta?.location || null;
+  const isMockGps = Boolean(locObj?.isMock);
+  const nearbyBssids = Array.isArray(mediaMeta?.nearbyBssids)
+    ? mediaMeta.nearbyBssids.map((b: any) => String(b).toLowerCase())
+    : [];
+  const mlLabels = Array.isArray(mediaMeta?.mlLabels) ? mediaMeta.mlLabels : [];
+  const screenReplayHint = mlLabels.some(
+    (l: any) => /monitor|screen|television|display|laptop|computer|screenshot/i.test(String(l.label || '')) && Number(l.confidence || 0) >= 0.55
+  );
+  const selfieMismatchHint =
+    isCriticalEmergency &&
+    /fire|smoke|spark|accident/.test(combined) &&
+    mlLabels.some((l: any) => /selfie|smile|eyewear/i.test(String(l.label || '')) && Number(l.confidence || 0) >= 0.7) &&
+    !mlLabels.some((l: any) => /fire|smoke|flame|explosion|spark/i.test(String(l.label || '')));
+
+  let geofenceStatus = 'UNCONFIGURED';
+  if (locObj?.live && typeof locObj.lat === 'number' && typeof locObj.lng === 'number' && collegeGeo) {
+    const insidePoly = pointInPolygon(locObj.lat, locObj.lng, collegeGeo.geofence_polygon);
+    const blockCfg = collegeGeo.block_coords_json?.[reportedLoc];
+    if (insidePoly === false) geofenceStatus = 'OUTSIDE_CAMPUS';
+    else if (blockCfg && typeof blockCfg.lat === 'number') {
+      const dist = haversineMeters(locObj.lat, locObj.lng, blockCfg.lat, blockCfg.lng);
+      geofenceStatus = dist <= (blockCfg.radiusM || 250) ? 'INSIDE_BLOCK' : 'OUTSIDE_BLOCK';
+    } else if (insidePoly === true) {
+      geofenceStatus = 'INSIDE_CAMPUS';
+    }
+  }
+
+  let matchedBssids = 0;
+  let totalConfiguredBssids = 0;
+  if (collegeGeo?.wifi_bssids_json && typeof collegeGeo.wifi_bssids_json === 'object') {
+    const allKnown = Object.values(collegeGeo.wifi_bssids_json).flat().map((x: any) => String(x).toLowerCase());
+    totalConfiguredBssids = allKnown.length;
+    matchedBssids = nearbyBssids.filter((b: string) => allKnown.includes(b)).length;
+  }
+
   const hasAiGenSignature =
     /midjourney|dall-e|dalle|stable.?diffusion|sdxl|flux|firefly|sora|runway|ai.?gen|synthetic|c2pa|comfyui|leonardo|fake/.test(
       fileName
     );
-  const hasMedia = Boolean(photo || mediaMeta?.uri || isVideo);
 
-  if (hasMedia && (hasAiGenSignature || (fileSize > 0 && fileSize < 1200))) {
+  let fakeRiskScore = 12;
+  const reasons: string[] = [];
+  if (hasAiGenSignature || (hasVisualMedia && fileSize > 0 && fileSize < 1200)) {
+    fakeRiskScore = Math.max(fakeRiskScore, 89);
+    reasons.push('AI Forensics detected synthetic/AI-generated signature or invalid media metadata.');
+  }
+  if (dupMatch) {
+    fakeRiskScore = Math.max(fakeRiskScore, 92);
+    reasons.push(`Duplicate/recycled photo matches prior report ${dupMatch.id}.`);
+  }
+  if (isMockGps) {
+    fakeRiskScore = Math.max(fakeRiskScore, 90);
+    reasons.push('Mock GPS spoofing detected on device.');
+  }
+  if (geofenceStatus === 'OUTSIDE_CAMPUS') {
+    fakeRiskScore = Math.max(fakeRiskScore, 82);
+    reasons.push('Capture GPS coordinates are outside campus boundary.');
+  }
+  if (screenReplayHint || selfieMismatchHint) {
+    fakeRiskScore = Math.max(fakeRiskScore, 78);
+    reasons.push(screenReplayHint ? 'On-device ML Kit detected screen/monitor replay.' : 'On-device ML Kit detected visual mismatch.');
+  }
+  if (isGallery) {
+    fakeRiskScore = Math.max(fakeRiskScore, 52);
+    reasons.push('Uploaded from gallery (UNVERIFIED_GALLERY — live capture required for auto-broadcast).');
+  }
+  if (isStaleCapture) {
+    fakeRiskScore = Math.max(fakeRiskScore, 60);
+    reasons.push('Capture timestamp older than 2-minute live submission window.');
+  }
+  if (hasAudio && audioMeta && (audioMeta.ambientNoiseDetected === false || Number(audioMeta.silenceRatio || 0) > 0.85)) {
+    fakeRiskScore = Math.max(fakeRiskScore, 68);
+    reasons.push('Audio lacks natural ambient background noise (possible synthetic TTS).');
+  }
+  if (mlLayer2Result && typeof mlLayer2Result.fakeRiskScore === 'number') {
+    fakeRiskScore = Math.round(Math.max(fakeRiskScore, mlLayer2Result.fakeRiskScore));
+    if (mlLayer2Result.reason) reasons.push(mlLayer2Result.reason);
+  }
+  if (tieBreakerResult && typeof tieBreakerResult.fakeRiskScore === 'number') {
+    fakeRiskScore = Math.round((fakeRiskScore + tieBreakerResult.fakeRiskScore) / 2);
+    if (tieBreakerResult.reason) reasons.push(`Layer-3 Tie-Breaker: ${tieBreakerResult.reason}`);
+  }
+
+  const forensics = {
+    fakeRiskScore,
+    captureSource: captureSource || (hasVisualMedia ? 'CAMERA_STANDARD' : hasAudio ? 'LIVE_AUDIO' : 'NONE'),
+    isGallery,
+    isLiveCapture: hasMedia && !isGallery && !isStaleCapture,
+    isMockGps,
+    geofenceStatus,
+    matchedBssids,
+    totalConfiguredBssids,
+    mediaPhash: mediaPhash || null,
+    duplicateOfReportId: dupMatch?.id || null,
+    exifVerified: Boolean(mediaMeta?.hasCameraExif || mediaMeta?.exifMake),
+    motionVerified: typeof mediaMeta?.motionVariance === 'number' ? mediaMeta.motionVariance > 0.01 : null,
+    mlLabelsCount: mlLabels.length,
+    audioVerified: hasAudio ? Boolean(audioMeta?.ambientNoiseDetected !== false) : null,
+    layer2Used: Boolean(mlLayer2Result),
+    layer3Used: Boolean(tieBreakerResult),
+    campusVisualMatch: mlLayer2Result?.campusMatch || null,
+    checks: reasons,
+  };
+
+  if (hasMedia && fakeRiskScore > 75) {
     return {
       status: 'SUSPECTED_AI_FAKE',
-      confidence: 89,
+      confidence: fakeRiskScore,
       isReal: false,
       isCriticalEmergency,
       autoBroadcast: false,
-      mediaType: isVideo ? 'Video' : 'Photo',
-      reason: 'AI Forensics detected synthetic/AI-generated signature or invalid media metadata. Held for Admin verification.',
+      mediaType: hasAudio && !hasVisualMedia ? 'Audio' : isVideo ? 'Video' : 'Photo',
+      reason: reasons.join(' · ') || 'AI Forensics flagged synthetic, recycled, or spoofed evidence. Held for Admin verification.',
+      forensics,
+    };
+  }
+  if (hasMedia && (isGallery || fakeRiskScore >= 40)) {
+    return {
+      status: 'PENDING_EVIDENCE',
+      confidence: Math.max(25, 100 - fakeRiskScore),
+      isReal: false,
+      isCriticalEmergency,
+      autoBroadcast: false,
+      mediaType: hasAudio && !hasVisualMedia ? 'Audio (Pending)' : isVideo ? 'Video (Gallery/Check)' : 'Photo (Gallery/Check)',
+      reason: reasons.join(' · ') || 'Media held for Admin verification before campus broadcast.',
+      forensics,
     };
   }
   if (hasMedia) {
-    const conf = Math.min(99, (width >= 300 && height >= 300 ? 91 : 86) + Math.min(clusterCount - 1, 3) * 3);
-    const mediaLabel = isVideo ? 'Video' : 'Photo';
+    const conf = Math.min(99, (width >= 300 && height >= 300 ? 91 : 86) + Math.min(clusterCount - 1, 3) * 3 + (matchedBssids > 0 ? 3 : 0));
+    const mediaLabel = hasAudio && !hasVisualMedia ? 'Live Audio' : isVideo ? 'Video' : 'Photo';
     return {
       status: 'VERIFIED_REAL',
       confidence: conf,
       isReal: true,
       isCriticalEmergency,
-      autoBroadcast: isCriticalEmergency,
+      autoBroadcast: isCriticalEmergency && !isGallery,
       mediaType: mediaLabel,
-      reason: `Authentic ${mediaLabel.toLowerCase()} capture verified (${width || 720}×${height || 720}px, no AI-generated artifacts)${
+      reason: `Authentic ${mediaLabel.toLowerCase()} capture verified (${width || 720}×${height || 720}px${
+        forensics.exifVerified ? ', hardware EXIF' : ''
+      }${matchedBssids > 0 ? `, ${matchedBssids} campus Wi-Fi BSSID` : ''})${
         clusterCount > 1 ? ` · Corroborated by ${clusterCount} student reports` : ''
       }.`,
+      forensics,
     };
   }
   if (isCriticalEmergency && clusterCount >= 3) {
@@ -192,6 +390,7 @@ function verifyEvidenceAuthenticity({ type, text, photo, mediaMeta, clusterCount
       autoBroadcast: true,
       mediaType: 'Multi-Report Consensus',
       reason: `Verified by ${clusterCount} independent student reports at the same location.`,
+      forensics,
     };
   }
   return {
@@ -202,8 +401,9 @@ function verifyEvidenceAuthenticity({ type, text, photo, mediaMeta, clusterCount
     autoBroadcast: false,
     mediaType: 'None',
     reason: isCriticalEmergency
-      ? 'No photo/video evidence attached yet. Queued for Admin verification before campus-wide broadcast.'
+      ? 'No live photo/video/audio evidence attached yet. Queued for Admin verification before campus-wide broadcast.'
       : 'Standard incident — routed directly to wing coordinator.',
+    forensics,
   };
 }
 
@@ -309,6 +509,11 @@ const mapReport = (row: any, includePrivateReporter = true) => {
     isSpam: Boolean(row.is_spam),
     spamReason: row.spam_reason || '',
     mediaMeta: row.media_meta_json || null,
+    mediaPhash: row.media_phash || '',
+    audioData: row.audio_data || null,
+    audioMeta: row.audio_meta_json || null,
+    descriptionAnalysis: row.description_analysis_json || null,
+    forensics: row.forensics_json || null,
     clusterCount: row.cluster_count || 1,
     aiVerification: row.ai_verify_json || null,
     broadcastStatus: row.broadcast_status || 'NONE',
@@ -1031,7 +1236,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (method === 'POST' && path === '/reports' && auth.role === 'student') {
-      const { mod, type, text, loc, anon, photo, mediaMeta } = body;
+      const { mod, type, text, loc, anon, photo, audioData, mediaMeta, audioMeta } = body;
       if (!mod || !type || !text || String(text).trim().length < 8) return json({ error: 'Category, issue type, and description (min 8 chars) are required' }, 400);
       const { data: stu } = await supabase.from('students').select('*').eq('sid', auth.sid!).maybeSingle();
       if (!stu) return json({ error: 'Student not found' }, 404);
@@ -1049,16 +1254,14 @@ Deno.serve(async (req: Request) => {
       const { count } = await supabase.from('reports').select('*', { count: 'exact', head: true });
       const id = `R${1001 + (count || 0)}_${now % 1000}`;
       const tr = triage(mod, type, text);
+      const descAnalysis = analyzeDescription(mod, type, text);
       const location = loc || 'Hostel A';
       const twoHoursAgo = now - 2 * 60 * 60 * 1000;
-      const { data: recentSameLoc } = await supabase
-        .from('reports')
-        .select('*')
-        .eq('college_code', collegeCode)
-        .eq('loc', location)
-        .neq('status', 'Resolved')
-        .eq('is_spam', false)
-        .gte('time', twoHoursAgo);
+      const [{ data: recentSameLoc }, { data: phashRows }, { data: colGeoRow }] = await Promise.all([
+        supabase.from('reports').select('*').eq('college_code', collegeCode).eq('loc', location).neq('status', 'Resolved').eq('is_spam', false).gte('time', twoHoursAgo),
+        supabase.from('reports').select('id,media_phash').eq('college_code', collegeCode).neq('media_phash', ''),
+        supabase.from('colleges').select('geofence_polygon,block_coords_json,wifi_bssids_json').eq('code', collegeCode).maybeSingle(),
+      ]);
       const matchingCluster = (recentSameLoc || []).filter(
         (r: any) =>
           r.mod === mod ||
@@ -1066,7 +1269,64 @@ Deno.serve(async (req: Request) => {
           (/fire|smoke|accident|spark|blast/i.test(`${r.type} ${r.text}`) && /fire|smoke|accident|spark|blast/i.test(`${type} ${text}`))
       );
       const clusterCount = matchingCluster.length + 1;
-      const aiVerify = verifyEvidenceAuthenticity({ type, text, photo, mediaMeta, clusterCount });
+
+      let mlLayer2Result: any = null;
+      const mlUrl = Deno.env.get('ML_SERVICE_URL');
+      if (mlUrl && (photo || audioData || mediaMeta?.uri)) {
+        try {
+          const mlRes = await fetch(`${mlUrl.replace(/\/+$/, '')}/verify-report`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ collegeCode, loc: location, mod, type, text, photo, audioData, mediaMeta, audioMeta }),
+            signal: AbortSignal.timeout(4500),
+          });
+          if (mlRes.ok) mlLayer2Result = await mlRes.json();
+        } catch {}
+      }
+
+      let aiVerify = verifyEvidenceAuthenticity({
+        type,
+        text,
+        photo,
+        audioData,
+        mediaMeta,
+        audioMeta,
+        clusterCount,
+        collegeGeo: colGeoRow || null,
+        existingPhashes: (phashRows || []).map((x: any) => ({ id: x.id, phash: x.media_phash })),
+        mlLayer2Result,
+        reportedLoc: location,
+      });
+
+      const tieUrl = Deno.env.get('TIEBREAKER_API_URL');
+      if (tieUrl && aiVerify.isCriticalEmergency && aiVerify.forensics?.fakeRiskScore >= 40 && aiVerify.forensics?.fakeRiskScore <= 75) {
+        try {
+          const tbRes = await fetch(tieUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ collegeCode, type, text, photo, audioData, mediaMeta }),
+            signal: AbortSignal.timeout(4500),
+          });
+          if (tbRes.ok) {
+            const tbJson = await tbRes.json();
+            aiVerify = verifyEvidenceAuthenticity({
+              type,
+              text,
+              photo,
+              audioData,
+              mediaMeta,
+              audioMeta,
+              clusterCount,
+              collegeGeo: colGeoRow || null,
+              existingPhashes: (phashRows || []).map((x: any) => ({ id: x.id, phash: x.media_phash })),
+              mlLayer2Result,
+              tieBreakerResult: tbJson,
+              reportedLoc: location,
+            });
+          }
+        } catch {}
+      }
+
       const finalPriority = clusterCount >= 2 || aiVerify.isCriticalEmergency || aiVerify.autoBroadcast ? 'High' : tr.p;
       const escalated = clusterCount >= 2 || aiVerify.autoBroadcast;
       let broadcastStatus = 'NONE';
@@ -1074,6 +1334,7 @@ Deno.serve(async (req: Request) => {
       else if (aiVerify.isCriticalEmergency || finalPriority === 'High' || clusterCount >= 2 || aiVerify.status === 'SUSPECTED_AI_FAKE') broadcastStatus = 'PENDING_ADMIN';
 
       const autoSuspectSpam = Number(stu.spam_strikes || 0) >= 3 && !aiVerify.isCriticalEmergency;
+      const mediaPhash = String(mediaMeta?.mediaPhash || mlLayer2Result?.phash || '').trim().toLowerCase();
 
       await supabase.from('reports').insert({
         id,
@@ -1089,6 +1350,11 @@ Deno.serve(async (req: Request) => {
         sid: stu.sid,
         mobile: stu.mobile,
         photo: photo || null,
+        audio_data: audioData || null,
+        audio_meta_json: audioMeta || null,
+        media_phash: mediaPhash,
+        description_analysis_json: descAnalysis,
+        forensics_json: aiVerify.forensics || null,
         escalated,
         p: autoSuspectSpam ? 'Low' : finalPriority,
         tag: tr.tag,
@@ -1216,17 +1482,39 @@ Deno.serve(async (req: Request) => {
         return json({ report: mapReport(upd, false) });
       }
       if (action === 'chat') {
+        if (!row.anon) return json({ error: 'In-app chat is enabled only for anonymous reports.' }, 403);
+        if (row.status === 'Resolved') return json({ error: 'This report is solved. Chat is closed and saved read-only in history.' }, 403);
+        if (!['student', 'coordinator'].includes(auth.role)) {
+          return json({ error: 'Only the anonymous student and assigned coordinators can message here.' }, 403);
+        }
         const text = String(body.text || '').trim();
         if (!text) return json({ error: 'Message text required' }, 400);
-        const chat = [...(row.chat_json || []), { f: auth.role === 'student' ? 'You' : 'Coordinator', t: text, time: now }];
+        let senderName = 'Anonymous';
+        if (auth.role === 'coordinator' && auth.staffId) {
+          const { data: stf } = await supabase.from('staff').select('n').eq('id', auth.staffId).maybeSingle();
+          senderName = stf?.n || 'Coordinator';
+        }
+        const msgEntry = {
+          f: senderName,
+          senderName,
+          senderRole: auth.role,
+          senderId: auth.role === 'student' ? 'anonymous' : auth.staffId || 'coordinator',
+          t: text,
+          time: now,
+        };
+        const chat = [...(row.chat_json || []), msgEntry];
         const { data: upd } = await supabase.from('reports').update({ chat_json: chat }).eq('id', row.id).select('*').single();
         if (auth.role === 'student') {
           for (const sid of assignedIds) {
-            await pushNotif(collegeCode, 'coordinator', sid, 'New Message', `Message on ${row.id}`, `Reporter: "${text.slice(0, 80)}"`);
+            await pushNotif(collegeCode, 'coordinator', sid, 'Anonymous Chat', `💬 Anonymous · ${row.id}`, text.slice(0, 90));
           }
-          await pushNotif(collegeCode, 'admin', null, 'New Message', `Student message on ${row.id}`, `"${text.slice(0, 80)}"`);
         } else {
-          await pushNotif(collegeCode, 'student', row.sid, 'New Message', `Reply on Report ${row.id}`, `Coordinator: "${text.slice(0, 80)}"`);
+          await pushNotif(collegeCode, 'student', row.sid, 'Anonymous Chat', `💬 ${senderName} · ${row.id}`, text.slice(0, 90));
+          for (const sid of assignedIds) {
+            if (sid !== auth.staffId) {
+              await pushNotif(collegeCode, 'coordinator', sid, 'Anonymous Chat', `💬 ${senderName} · ${row.id}`, text.slice(0, 90));
+            }
+          }
         }
         return json({ report: mapReport(upd, auth.role === 'student') });
       }
@@ -1796,36 +2084,74 @@ Deno.serve(async (req: Request) => {
       );
       return json({ csv: [header, ...lines].join('\n') });
     }
+    if (method === 'PUT' && path === '/admin/college-geo' && auth.role === 'admin') {
+      const patch: any = {};
+      if (Array.isArray(body.geofencePolygon)) patch.geofence_polygon = body.geofencePolygon;
+      if (body.blockCoords && typeof body.blockCoords === 'object') patch.block_coords_json = body.blockCoords;
+      if (body.wifiBssids && typeof body.wifiBssids === 'object') patch.wifi_bssids_json = body.wifiBssids;
+      await supabase.from('colleges').update(patch).eq('code', collegeCode);
+      return json({ ok: true });
+    }
     if (method === 'POST' && path === '/admin/ai-chat') {
       const q = String(body.query || '').toLowerCase();
-      const [{ data: col }, { data: R }, { data: sRows }, { count: actSos }] = await Promise.all([
+      const [{ data: col }, { data: R }, { data: sRows }, { count: actSos }, { count: rideCount }, { count: paperCount }, { data: delRow }] = await Promise.all([
         supabase.from('colleges').select('name').eq('code', collegeCode).maybeSingle(),
         supabase.from('reports').select('*').eq('college_code', collegeCode),
-        supabase.from('staff').select('id,n').eq('college_code', collegeCode),
+        supabase.from('staff').select('*').eq('college_code', collegeCode),
         supabase.from('sos_alerts').select('*', { count: 'exact', head: true }).eq('college_code', collegeCode).eq('status', 'Active'),
+        supabase.from('ride_pools').select('*', { count: 'exact', head: true }).eq('college_code', collegeCode),
+        supabase.from('question_papers').select('*', { count: 'exact', head: true }).eq('college_code', collegeCode),
+        supabase.from('admin_delegations').select('*').eq('college_code', collegeCode).maybeSingle(),
       ]);
+      const APP_GUIDE = [
+        { k: ['chat', 'whatsapp', 'anonymous', 'subhadra', 'message', 'women', 'group'], t: '💬 Anonymous WhatsApp-Style Group Chat', a: '• Only enabled on anonymous Subhadra Shakti reports.\n• Forms a group between Student ("Anonymous") and all assigned Coordinator(s).\n• Tap "💬 Chat" on anonymous cards. Disabled once Resolved, saved read-only in History.' },
+        { k: ['fake', 'ai detection', 'camera', 'video', 'audio', 'exif', 'phash', 'ml kit', 'bssid', 'wifi', 'geofence', 'mock', 'media verification', 'layer'], t: '🛡️ 5-Layer Media, Audio, Description & Campus Proof', a: '• Layer 1 (Free On-Device): Live in-app Camera/Video/Audio, EXIF tags, 64-bit pHash (blocks recycled photos), ML Kit labels, Mock-GPS check, Geofence polygon + Wi-Fi BSSID scan, accelerometer motion.\n• Layer 2 (Python FastAPI): CLIP/UnivFD image & video keyframe check, Moire screen-replay, AASIST/Wav2Vec2 audio anti-spoof, pgvector campus match.\n• Layer 3: Borderline (40–75%) critical tie-breaker only.' },
+        { k: ['leave', 'absent', 'holiday', 'reassign', 'urgent', 'pause', 'letter'], t: '🏖️ Verified Coordinator Leave & Urgent Reassignment', a: '• Admin verifies coordinator leave letters in Teams & Rules (1–7 days, auto-expires). Absent staff are skipped for new cases; affected students get Paused notice + Urgent Reassignment button.' },
+        { k: ['proxy', 'impersonate', 'temporary', 'temp admin', 'delegation', 'csv', 'testing'], t: '🎭 1-Day Temporary Admin Proxy & Impersonate', a: '• Admin selects a 1-day Temp Admin & enabled pages under Testing & Proxy. Read-only + CSV Download only.' },
+        { k: ['offline', 'outbox', 'sync', 'internet', 'queue'], t: '📥 Offline Outbox Auto-Sync', a: '• Offline reports save locally and auto-upload + immediately delete the local draft on reconnect.' },
+        { k: ['sos', 'emergency', 'live location', 'sms', 'safe walk', 'safe call'], t: '🚨 Instant Multi-Contact SOS & Live Location', a: '• Simultaneous SMS to all trusted contacts + ongoing WhatsApp-style background location notification + internet-loss alert.' },
+        { k: ['smartlib', 'library', 'pqp', 'pdf', 'ppt', 'notes', 'material'], t: '📚 SmartLib Academic Hub', a: '• Branch & Semester filtered PDF/PPT/PQP viewer & downloader. Coordinator/Admin upload only.' },
+        { k: ['carpool', 'bikepool', 'ride', 'pool', 'commute'], t: '🚗 Car & Bike Pooling', a: '• Campus ride sharing with Open/My Rides/Completed filters and call/trip share shortcuts.' },
+        { k: ['spam', 'bogus', 'strike', 'duplicate'], t: '🚫 Anti-Spam Protection', a: '• Blocks gibberish, duplicates (10 min), rate >3/5 min, with manual staff spam flagging & strikes.' },
+        { k: ['ota', 'update', 'play store', 'beta', 'release', 'apk', 'version'], t: '☁️ Live Cloud OTA Updates', a: '• Pure JS updates deploy via Cloud OTA without reinstall; native hardware features update via APK/.aab.' },
+      ];
+      const wantsHelp = /\b(how|what|explain|guide|work|works|enable|disable|feature|mean|does)\b/.test(q);
+      let bestGuide: any = null;
+      let bestHits = 0;
+      for (const g of APP_GUIDE) {
+        let hits = 0;
+        for (const kw of g.k) if (q.includes(kw)) hits += 1;
+        if (hits > bestHits) { bestHits = hits; bestGuide = g; }
+      }
       const reps = R || [];
-      const staff = Object.fromEntries((sRows || []).map((s: any) => [s.id, s.n]));
+      const sList = sRows || [];
+      const staff = Object.fromEntries(sList.map((s: any) => [s.id, s.n]));
       const open = reps.filter((r: any) => r.status !== 'Resolved' && !r.is_spam);
       const spamCount = reps.filter((r: any) => r.is_spam).length;
       const hi = open.filter((r: any) => r.p === 'High');
       const resCount = reps.filter((r: any) => r.status === 'Resolved').length;
+      const absentStaff = sList.filter((s: any) => s.on_leave);
       const locCnt: Record<string, number> = {};
       reps.forEach((r: any) => (locCnt[r.loc] = (locCnt[r.loc] || 0) + 1));
       const topBlock = Object.entries(locCnt).sort((a, b) => b[1] - a[1])[0] || ['None', 0];
       const colName = col?.name || collegeCode;
       let answer = '';
       if (/high|urgent|priority|critical/.test(q)) {
-        answer = `There are currently ${hi.length} open High-Priority reports:\n` + (hi.map((r: any) => `• ${r.id}: ${r.type} at ${r.loc} — ${getAssignedIds(r).map((id: string) => staff[id] || id).join(', ') || 'Unassigned'}`).join('\n') || '• None open right now.');
-      } else if (/spam/.test(q)) {
+        answer = `Open High-Priority reports (${hi.length}):\n` + (hi.slice(0, 8).map((r: any) => `• ${r.id}: ${r.type} at ${r.loc} — ${getAssignedIds(r).map((id: string) => staff[id] || id).join(', ') || 'Unassigned'}`).join('\n') || '• None open right now.');
+      } else if (/absent|leave|coordinator|staff|team/.test(q)) {
+        answer = `Staff (${sList.length} total, ${absentStaff.length} on leave):\n` + (absentStaff.map((s: any) => `• 🏖️ ${s.n} (${s.r}) — ${s.leave_reason || 'On Leave'}`).join('\n') || '• All coordinators currently active.');
+      } else if (/spam/.test(q) && !wantsHelp) {
         answer = `Spam summary for ${colName}: ${spamCount} report(s) marked as spam.`;
       } else if (/block|hotspot|campus|where|most/.test(q)) {
         answer = `Top reporting block is ${topBlock[0]} (${campusOf(String(topBlock[0]))}) with ${topBlock[1]} reports.\nCampus breakdown:\n` + Object.entries(CAMPUSES).map(([c, bs]) => `• ${c}: ${reps.filter((r: any) => bs.includes(r.loc)).length} reports`).join('\n');
-      } else if (/sos|escalat/.test(q)) {
-        answer = `Active SOS Alerts: ${actSos || 0}.\nEscalated Open Reports: ${open.filter((r: any) => r.escalated).length}.\nTotal Pending Reports: ${open.length}.`;
+      } else if (/sos|escalat/.test(q) && !wantsHelp) {
+        answer = `Active SOS Alerts: ${actSos || 0} · Escalated Open: ${open.filter((r: any) => r.escalated).length} · Total Pending: ${open.length}.`;
       } else {
         const rate = reps.length ? Math.round((resCount / reps.length) * 100) : 0;
-        answer = `${colName} Summary:\n• Total Reports: ${reps.length} (${spamCount} spam)\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• Top Block: ${topBlock[0]} (${topBlock[1]})`;
+        answer = `${colName} Live Summary:\n• Reports: ${reps.length} (${resCount} solved / ${rate}%, ${open.length} open, ${spamCount} spam)\n• Coordinators: ${sList.length} (${absentStaff.length} absent) · Active SOS: ${actSos || 0}\n• SmartLib Docs: ${paperCount || 0} · Carpools: ${rideCount || 0}` + (delRow?.active ? `\n• 1-Day Temp Admin: ${delRow.staff_name}` : '');
+      }
+      if (bestGuide && (wantsHelp || bestHits >= 1)) {
+        answer = `${bestGuide.t}\n${bestGuide.a}\n\n📊 Live Data:\n${answer}`;
       }
       return json({ answer });
     }

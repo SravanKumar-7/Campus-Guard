@@ -12,14 +12,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.MediaMetadataRetriever
+import android.media.MediaRecorder
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
@@ -31,6 +39,10 @@ import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.exifinterface.media.ExifInterface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -46,12 +58,21 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import kotlin.math.sqrt
 
 class CampusNativeModule(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
     private var activeRingtone: Ringtone? = null
+    private var activeRecorder: MediaRecorder? = null
+    private var activeAudioFile: File? = null
+    private var audioRecordingStartMs: Long = 0L
+    @Volatile private var isAudioRecording: Boolean = false
+    private val ampSamples = mutableListOf<Int>()
+    private val motionSamples = mutableListOf<Double>()
     private var pendingDocPromise: Promise? = null
     private val DOC_PICK_REQ = 44821
 
@@ -728,6 +749,288 @@ class CampusNativeModule(private val reactContext: ReactApplicationContext) :
                 promise.resolve(map)
             } catch (e: Exception) {
                 promise.reject("DL_ERR", e.message ?: "Failed to save document")
+            }
+        }.start()
+    }
+
+    private fun computeBitmapDHash(bmp: Bitmap): String {
+        val scaled = Bitmap.createScaledBitmap(bmp, 9, 8, true)
+        var hash = 0L
+        var bit = 63
+        for (y in 0 until 8) {
+            for (x in 0 until 8) {
+                val p1 = scaled.getPixel(x, y)
+                val p2 = scaled.getPixel(x + 1, y)
+                val l1 = (Color.red(p1) * 30 + Color.green(p1) * 59 + Color.blue(p1) * 11) / 100
+                val l2 = (Color.red(p2) * 30 + Color.green(p2) * 59 + Color.blue(p2) * 11) / 100
+                if (l2 > l1) {
+                    hash = hash or (1L shl bit)
+                }
+                bit--
+            }
+        }
+        scaled.recycle()
+        return java.lang.String.format("%016x", hash)
+    }
+
+    @ReactMethod
+    fun getHardwareLocationProof(promise: Promise) {
+        Thread {
+            try {
+                val locMgr = reactContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val hasFine = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                var best: Location? = null
+                if (hasFine || hasCoarse) {
+                    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+                    for (p in providers) {
+                        try {
+                            val cand = locMgr.getLastKnownLocation(p)
+                            if (cand != null && (best == null || cand.time > best.time)) best = cand
+                        } catch (_: Exception) {}
+                    }
+                }
+                val isMock = if (best != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) best.isMock else @Suppress("DEPRECATION") best.isFromMockProvider
+                } else false
+
+                val bssidArray = Arguments.createArray()
+                try {
+                    val hasWifi = ContextCompat.checkSelfPermission(reactContext, Manifest.permission.ACCESS_WIFI_STATE) == PackageManager.PERMISSION_GRANTED
+                    if (hasWifi && hasFine) {
+                        val wifiMgr = reactContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                        @Suppress("DEPRECATION")
+                        val scans = wifiMgr.scanResults ?: emptyList()
+                        for (sr in scans.sortedByDescending { it.level }.take(12)) {
+                            if (!sr.BSSID.isNullOrBlank()) bssidArray.pushString(sr.BSSID)
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                val res = Arguments.createMap().apply {
+                    if (best != null) {
+                        putDouble("lat", best.latitude)
+                        putDouble("lng", best.longitude)
+                        putDouble("accuracy", best.accuracy.toDouble())
+                        putBoolean("live", true)
+                    } else {
+                        putBoolean("live", false)
+                    }
+                    putBoolean("isMock", isMock)
+                    putArray("nearbyBssids", bssidArray)
+                    putDouble("capturedAt", System.currentTimeMillis().toDouble())
+                }
+                promise.resolve(res)
+            } catch (e: Exception) {
+                promise.reject("HW_LOC_ERR", e.message ?: "Hardware check failed")
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun analyzeCapturedMedia(sourceUriOrDataUrl: String, isVideo: Boolean, promise: Promise) {
+        Thread {
+            try {
+                var hasCameraExif = false
+                var exifMake = ""
+                var exifModel = ""
+                var exifDate = ""
+                var bitmap: Bitmap? = null
+
+                if (isVideo && sourceUriOrDataUrl.startsWith("content://") || (isVideo && sourceUriOrDataUrl.startsWith("file://"))) {
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(reactContext, Uri.parse(sourceUriOrDataUrl))
+                        bitmap = mmr.getFrameAtTime(0)
+                    } catch (_: Exception) {} finally {
+                        try { mmr.release() } catch (_: Exception) {}
+                    }
+                } else if (sourceUriOrDataUrl.startsWith("data:")) {
+                    val bytes = resolveSourceBytes(sourceUriOrDataUrl, "")
+                    try {
+                        ExifInterface(bytes.inputStream()).let { ex ->
+                            exifMake = ex.getAttribute(ExifInterface.TAG_MAKE) ?: ""
+                            exifModel = ex.getAttribute(ExifInterface.TAG_MODEL) ?: ""
+                            exifDate = ex.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: ""
+                            hasCameraExif = exifMake.isNotBlank() || exifModel.isNotBlank() || exifDate.isNotBlank()
+                        }
+                    } catch (_: Exception) {}
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else {
+                    val uri = Uri.parse(sourceUriOrDataUrl)
+                    reactContext.contentResolver.openInputStream(uri)?.use { ins ->
+                        try {
+                            ExifInterface(ins).let { ex ->
+                                exifMake = ex.getAttribute(ExifInterface.TAG_MAKE) ?: ""
+                                exifModel = ex.getAttribute(ExifInterface.TAG_MODEL) ?: ""
+                                exifDate = ex.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: ""
+                                hasCameraExif = exifMake.isNotBlank() || exifModel.isNotBlank() || exifDate.isNotBlank()
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    reactContext.contentResolver.openInputStream(uri)?.use { ins ->
+                        bitmap = BitmapFactory.decodeStream(ins)
+                    }
+                }
+
+                var dHash = ""
+                val labelsArr = Arguments.createArray()
+                if (bitmap != null) {
+                    val bmp = bitmap!!
+                    dHash = computeBitmapDHash(bmp)
+                    val latch = CountDownLatch(1)
+                    try {
+                        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
+                        val inputImg = InputImage.fromBitmap(bmp, 0)
+                        labeler.process(inputImg)
+                            .addOnSuccessListener { labels ->
+                                for (lbl in labels.take(6)) {
+                                    val m = Arguments.createMap().apply {
+                                        putString("label", lbl.text)
+                                        putDouble("confidence", lbl.confidence.toDouble())
+                                    }
+                                    labelsArr.pushMap(m)
+                                }
+                                latch.countDown()
+                            }
+                            .addOnFailureListener { latch.countDown() }
+                        latch.await(3, TimeUnit.SECONDS)
+                    } catch (_: Exception) {}
+                    bmp.recycle()
+                }
+
+                val out = Arguments.createMap().apply {
+                    putString("mediaPhash", dHash)
+                    putBoolean("hasCameraExif", hasCameraExif)
+                    putString("exifMake", exifMake)
+                    putString("exifModel", exifModel)
+                    putString("exifDate", exifDate)
+                    putArray("mlLabels", labelsArr)
+                }
+                promise.resolve(out)
+            } catch (e: Exception) {
+                promise.reject("ANALYZE_ERR", e.message ?: "Media analysis failed")
+            }
+        }.start()
+    }
+
+    @ReactMethod
+    fun startAudioCapture(promise: Promise) {
+        try {
+            if (isAudioRecording) {
+                promise.resolve(true)
+                return
+            }
+            if (ContextCompat.checkSelfPermission(reactContext, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                promise.reject("AUDIO_PERM", "Microphone permission is required")
+                return
+            }
+            val outFile = File(reactContext.cacheDir, "evidence_${System.currentTimeMillis()}.m4a")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(reactContext)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(64000)
+            rec.setAudioSamplingRate(16000)
+            rec.setMaxDuration(15000)
+            rec.setOutputFile(outFile.absolutePath)
+            rec.prepare()
+            rec.start()
+
+            activeRecorder = rec
+            activeAudioFile = outFile
+            audioRecordingStartMs = System.currentTimeMillis()
+            isAudioRecording = true
+            ampSamples.clear()
+            motionSamples.clear()
+
+            Thread {
+                val sensorMgr = reactContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+                val accel = sensorMgr.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                val listener = object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent) {
+                        val mag = sqrt(
+                            (event.values[0] * event.values[0] +
+                             event.values[1] * event.values[1] +
+                             event.values[2] * event.values[2]).toDouble()
+                        )
+                        synchronized(motionSamples) { motionSamples.add(mag) }
+                    }
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                }
+                if (accel != null) sensorMgr.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+                try {
+                    while (isAudioRecording) {
+                        try {
+                            val amp = activeRecorder?.maxAmplitude ?: 0
+                            synchronized(ampSamples) { ampSamples.add(amp) }
+                        } catch (_: Exception) {}
+                        Thread.sleep(150)
+                    }
+                } finally {
+                    if (accel != null) sensorMgr.unregisterListener(listener)
+                }
+            }.start()
+
+            promise.resolve(true)
+        } catch (e: Exception) {
+            isAudioRecording = false
+            promise.reject("AUDIO_START_ERR", e.message ?: "Failed to start audio recorder")
+        }
+    }
+
+    @ReactMethod
+    fun stopAudioCapture(promise: Promise) {
+        Thread {
+            try {
+                isAudioRecording = false
+                try { activeRecorder?.stop() } catch (_: Exception) {}
+                try { activeRecorder?.release() } catch (_: Exception) {}
+                activeRecorder = null
+
+                val file = activeAudioFile
+                activeAudioFile = null
+                if (file == null || !file.exists()) {
+                    promise.reject("AUDIO_NO_FILE", "No recorded audio file")
+                    return@Thread
+                }
+                val bytes = file.readBytes()
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val durationMs = (System.currentTimeMillis() - audioRecordingStartMs).coerceAtLeast(1L)
+
+                val amps = synchronized(ampSamples) { ampSamples.toList() }
+                val peakAmp = amps.maxOrNull() ?: 0
+                val avgRms = if (amps.isNotEmpty()) amps.average() / 32767.0 else 0.0
+                val silentRatio = if (amps.isNotEmpty()) amps.count { it < 80 }.toDouble() / amps.size.toDouble() else 0.0
+
+                val mots = synchronized(motionSamples) { motionSamples.toList() }
+                val motionVar = if (mots.size > 1) {
+                    val mean = mots.average()
+                    mots.sumOf { (it - mean) * (it - mean) } / mots.size
+                } else 0.05
+
+                file.delete()
+
+                val res = Arguments.createMap().apply {
+                    putString("dataUrl", "data:audio/mp4;base64,$b64")
+                    putString("fileName", "MIC_${System.currentTimeMillis()}.m4a")
+                    putString("mimeType", "audio/mp4")
+                    putInt("durationMs", durationMs.toInt())
+                    putDouble("avgRms", avgRms)
+                    putInt("peakAmplitude", peakAmp)
+                    putDouble("silenceRatio", silentRatio)
+                    putBoolean("ambientNoiseDetected", silentRatio < 0.85)
+                    putDouble("motionVariance", motionVar)
+                    putDouble("capturedAt", System.currentTimeMillis().toDouble())
+                }
+                promise.resolve(res)
+            } catch (e: Exception) {
+                promise.reject("AUDIO_STOP_ERR", e.message ?: "Failed to finish audio capture")
             }
         }.start()
     }

@@ -1,7 +1,7 @@
 import { Alert, Linking, NativeModules, PermissionsAndroid, Platform, Share, Vibration } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { MediaMeta } from '../types';
+import { AudioMeta, MediaMeta } from '../types';
 
 const NativeBridge = NativeModules.CampusNative as
   | {
@@ -17,6 +17,10 @@ const NativeBridge = NativeModules.CampusNative as
       openSmsComposer: (phonesCsv: string, message: string) => Promise<boolean>;
       sendSosSmsAll: (phones: string[], message: string) => Promise<{ sentCount: number; total: number; method: string }>;
       getFastLastKnownLocation: () => Promise<{ lat?: number; lng?: number; live: boolean }>;
+      getHardwareLocationProof: () => Promise<{ lat?: number; lng?: number; accuracy?: number; live: boolean; isMock: boolean; nearbyBssids: string[]; capturedAt: number }>;
+      analyzeCapturedMedia: (sourceUriOrDataUrl: string, isVideo: boolean) => Promise<{ mediaPhash: string; hasCameraExif: boolean; exifMake: string; exifModel: string; exifDate: string; mlLabels: Array<{ label: string; confidence: number }> }>;
+      startAudioCapture: () => Promise<boolean>;
+      stopAudioCapture: () => Promise<{ dataUrl: string; fileName: string; mimeType: string; durationMs: number; avgRms: number; peakAmplitude: number; silenceRatio: number; ambientNoiseDetected: boolean; motionVariance: number; capturedAt: number }>;
       getOtaInfo: () => Promise<{ otaVersionCode: number; binaryVersionCode: number }>;
       confirmOtaHealthy: () => void;
       downloadAndApplyOta: (bundleUrl: string, otaVersionCode: number, expectedSha256: string, apiKey: string) => Promise<boolean>;
@@ -375,6 +379,84 @@ export async function pickImageAsDataUrl(source: 'camera' | 'gallery'): Promise<
   return res ? res.uri : null;
 }
 
+export async function getHardwareLocationProofNative(): Promise<{
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  live: boolean;
+  isMock: boolean;
+  nearbyBssids: string[];
+  capturedAt: number;
+}> {
+  try {
+    if (Platform.OS === 'android' && NativeBridge?.getHardwareLocationProof) {
+      const hw = await NativeBridge.getHardwareLocationProof();
+      if (hw) {
+        return {
+          lat: typeof hw.lat === 'number' ? Number(hw.lat.toFixed(6)) : 17.3457,
+          lng: typeof hw.lng === 'number' ? Number(hw.lng.toFixed(6)) : 78.7214,
+          accuracy: hw.accuracy,
+          live: Boolean(hw.live),
+          isMock: Boolean(hw.isMock),
+          nearbyBssids: Array.isArray(hw.nearbyBssids) ? hw.nearbyBssids : [],
+          capturedAt: hw.capturedAt || Date.now(),
+        };
+      }
+    }
+  } catch {}
+  const fallback = await getFastCoords();
+  return { ...fallback, isMock: false, nearbyBssids: [], capturedAt: Date.now() };
+}
+
+export async function startLiveAudioCaptureNative(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  try {
+    const granted = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+    ]);
+    if (granted[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] !== PermissionsAndroid.RESULTS.GRANTED) {
+      Alert.alert('Microphone Needed', 'Please allow Microphone permission to record live audio evidence.');
+      return false;
+    }
+    if (!NativeBridge?.startAudioCapture) {
+      Alert.alert('APK Rebuild Needed', 'Live audio recorder & hardware sensors require the new CampusGuard APK build.');
+      return false;
+    }
+    return await NativeBridge.startAudioCapture();
+  } catch (e: any) {
+    Alert.alert('Audio Error', e?.message || 'Unable to start audio capture');
+    return false;
+  }
+}
+
+export async function stopLiveAudioCaptureNative(): Promise<{ dataUrl: string; meta: AudioMeta } | null> {
+  try {
+    if (!NativeBridge?.stopAudioCapture) return null;
+    const [aud, hw] = await Promise.all([
+      NativeBridge.stopAudioCapture(),
+      getHardwareLocationProofNative(),
+    ]);
+    return {
+      dataUrl: aud.dataUrl,
+      meta: {
+        fileName: aud.fileName,
+        mimeType: aud.mimeType,
+        durationMs: aud.durationMs,
+        avgRms: aud.avgRms,
+        peakAmplitude: aud.peakAmplitude,
+        silenceRatio: aud.silenceRatio,
+        ambientNoiseDetected: aud.ambientNoiseDetected,
+        motionVariance: aud.motionVariance,
+        capturedAt: aud.capturedAt,
+        location: { lat: hw.lat, lng: hw.lng, live: hw.live, isMock: hw.isMock },
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function pickMediaEvidence(
   source: 'camera' | 'gallery',
   kind: 'photo' | 'video' = 'photo'
@@ -403,6 +485,19 @@ export async function pickMediaEvidence(
       : asset.uri || '';
   if (!uri) return null;
 
+  const analyzeTarget = asset.uri || uri;
+  const [hw, mlAndExif] = await Promise.all([
+    getHardwareLocationProofNative(),
+    (async () => {
+      try {
+        if (Platform.OS === 'android' && NativeBridge?.analyzeCapturedMedia) {
+          return await NativeBridge.analyzeCapturedMedia(analyzeTarget, isVideo);
+        }
+      } catch {}
+      return null;
+    })(),
+  ]);
+
   return {
     uri,
     meta: {
@@ -414,6 +509,22 @@ export async function pickMediaEvidence(
       duration: asset.duration,
       isVideo,
       uri: asset.uri,
+      captureSource: source === 'camera' ? (isVideo ? 'LIVE_VIDEO' : 'LIVE_CAMERA') : 'GALLERY',
+      capturedAt: Date.now(),
+      mediaPhash: mlAndExif?.mediaPhash || undefined,
+      hasCameraExif: mlAndExif?.hasCameraExif || false,
+      exifMake: mlAndExif?.exifMake || undefined,
+      exifModel: mlAndExif?.exifModel || undefined,
+      exifDate: mlAndExif?.exifDate || undefined,
+      mlLabels: mlAndExif?.mlLabels || [],
+      nearbyBssids: hw.nearbyBssids,
+      location: {
+        lat: hw.lat,
+        lng: hw.lng,
+        live: hw.live,
+        isMock: hw.isMock,
+        accuracy: hw.accuracy,
+      },
     },
   };
 }

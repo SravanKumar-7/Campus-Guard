@@ -1,6 +1,6 @@
 const express = require('express');
 const { db, autoAssignUnassigned, isStaffAbsent, clearExpiredLeavesAndDelegations } = require('../db');
-const { triage, campusOf, verifyEvidenceAuthenticity } = require('../constants');
+const { triage, analyzeDescription, campusOf, verifyEvidenceAuthenticity } = require('../constants');
 const { mapReport, mapStaffPublic, mapEmergencyBroadcast } = require('../serializers');
 const { authenticate, requireRole } = require('../middleware/auth');
 
@@ -15,7 +15,7 @@ const pushNotif = (collegeCode, type, title, body, targetRole = 'all', targetId 
 };
 
 router.post('/', authenticate, requireRole('student'), (req, res) => {
-  const { mod, type, text, loc, anon, photo, mediaMeta } = req.body;
+  const { mod, type, text, loc, anon, photo, audioData, mediaMeta, audioMeta } = req.body;
   const cleanText = String(text || '').trim();
   if (!mod || !type || cleanText.length < 8) {
     return res.status(400).json({ error: 'Category, issue type, and description (min 8 chars) are required' });
@@ -46,6 +46,7 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
   const count = db.prepare('SELECT COUNT(*) as c FROM reports').get().c;
   const id = `R${1001 + count}`;
   const tr = triage(mod, type, cleanText);
+  const descAnalysis = analyzeDescription(mod, type, cleanText);
   const location = loc || 'Hostel A';
 
   // Detect recent corroborating reports at the same block/location in this college (within 2 hours)
@@ -62,13 +63,30 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
   );
   const clusterCount = matchingCluster.length + 1;
 
+  const existingPhashes = db
+    .prepare("SELECT id, media_phash as phash FROM reports WHERE college_code = ? AND media_phash != ''")
+    .all(collegeCode);
+  const colRow = db.prepare('SELECT geofence_polygon, block_coords_json, wifi_bssids_json FROM colleges WHERE code = ?').get(collegeCode);
+  const collegeGeo = colRow
+    ? {
+        geofence_polygon: JSON.parse(colRow.geofence_polygon || '[]'),
+        block_coords_json: JSON.parse(colRow.block_coords_json || '{}'),
+        wifi_bssids_json: JSON.parse(colRow.wifi_bssids_json || '{}'),
+      }
+    : null;
+
   const aiVerify = verifyEvidenceAuthenticity({
     mod,
     type,
     text,
     photo,
+    audioData,
     mediaMeta,
+    audioMeta,
     clusterCount,
+    collegeGeo,
+    existingPhashes,
+    reportedLoc: location,
   });
 
   const finalPriority =
@@ -83,9 +101,10 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
   }
 
   const isAutoSpam = (stu.spam_strikes || 0) >= 3 && !aiVerify.isCriticalEmergency;
+  const mediaPhash = String(mediaMeta?.mediaPhash || '').trim().toLowerCase();
   db.prepare(
-    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, assigned_to, assigned_ids_json, man, is_spam, spam_reason, escalated, p, tag, lang, media_meta_json, cluster_count, ai_verify_json, broadcast_status, log_json, chat_json)
-     VALUES (?, ?, ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?, NULL, '[]', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]')`
+    `INSERT INTO reports (id, college_code, mod, type, text, loc, status, time, anon, by_name, sid, mobile, photo, audio_data, audio_meta_json, media_phash, description_analysis_json, forensics_json, assigned_to, assigned_ids_json, man, is_spam, spam_reason, escalated, p, tag, lang, media_meta_json, cluster_count, ai_verify_json, broadcast_status, log_json, chat_json)
+     VALUES (?, ?, ?, ?, ?, ?, 'Received', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '[]', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]')`
   ).run(
     id,
     collegeCode,
@@ -99,6 +118,11 @@ router.post('/', authenticate, requireRole('student'), (req, res) => {
     stu.sid,
     stu.mobile,
     photo || null,
+    audioData || null,
+    audioMeta ? JSON.stringify(audioMeta) : null,
+    mediaPhash,
+    JSON.stringify(descAnalysis),
+    JSON.stringify(aiVerify.forensics || {}),
     isAutoSpam ? 1 : 0,
     isAutoSpam ? 'Student flagged with >= 3 spam strikes' : null,
     escalated,
@@ -278,23 +302,47 @@ router.post('/:id/escalate', authenticate, requireRole('coordinator', 'admin'), 
 router.post('/:id/chat', authenticate, (req, res) => {
   const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Report not found' });
+  if (!row.anon) return res.status(403).json({ error: 'In-app chat is enabled only for anonymous reports.' });
+  if (row.status === 'Resolved') {
+    return res.status(403).json({ error: 'This report is solved. Chat is read-only in history.' });
+  }
+  if (!['student', 'coordinator'].includes(req.auth.role)) {
+    return res.status(403).json({ error: 'Only the anonymous student and assigned coordinators may message here.' });
+  }
 
   const text = String(req.body.text || '').trim();
   if (!text) return res.status(400).json({ error: 'Message text required' });
 
   const chat = JSON.parse(row.chat_json || '[]');
-  const senderLabel = req.auth.role === 'student' ? 'You' : 'Coordinator';
-  chat.push({ f: senderLabel, t: text, time: Date.now() });
-  db.prepare('UPDATE reports SET chat_json = ? WHERE id = ?').run(JSON.stringify(chat), row.id);
   const col = row.college_code || req.auth.collegeCode || 'GFIT';
+  const ids = row.assigned_ids_json ? JSON.parse(row.assigned_ids_json) : row.assigned_to ? [row.assigned_to] : [];
+  let senderName = 'Anonymous';
+  if (req.auth.role === 'coordinator') {
+    const stf = req.auth.staffId ? db.prepare('SELECT n FROM staff WHERE id = ?').get(req.auth.staffId) : null;
+    senderName = stf?.n || 'Coordinator';
+  }
+  const msgEntry = {
+    f: senderName,
+    senderName,
+    senderRole: req.auth.role,
+    senderId: req.auth.role === 'student' ? 'anonymous' : req.auth.staffId || 'coordinator',
+    t: text,
+    time: Date.now(),
+  };
+  chat.push(msgEntry);
+  db.prepare('UPDATE reports SET chat_json = ? WHERE id = ?').run(JSON.stringify(chat), row.id);
+
   if (req.auth.role === 'student') {
-    const ids = row.assigned_ids_json ? JSON.parse(row.assigned_ids_json) : row.assigned_to ? [row.assigned_to] : [];
     for (const cid of ids) {
-      pushNotif(col, 'Chat Message', `New Message on ${row.id}`, `Student: ${text.slice(0, 80)}`, 'coordinator', cid);
+      pushNotif(col, 'Anonymous Chat', `💬 Anonymous · ${row.id}`, text.slice(0, 90), 'coordinator', cid);
     }
-    pushNotif(col, 'Chat Message', `Student Reply on ${row.id}`, text.slice(0, 80), 'admin', 'admin');
   } else {
-    pushNotif(col, 'Chat Message', `Message from Coordinator (${row.id})`, text.slice(0, 80), 'student', row.sid);
+    pushNotif(col, 'Anonymous Chat', `💬 ${senderName} · ${row.id}`, text.slice(0, 90), 'student', row.sid);
+    for (const cid of ids) {
+      if (cid !== req.auth.staffId) {
+        pushNotif(col, 'Anonymous Chat', `💬 ${senderName} · ${row.id}`, text.slice(0, 90), 'coordinator', cid);
+      }
+    }
   }
 
   const updated = db.prepare('SELECT * FROM reports WHERE id = ?').get(row.id);

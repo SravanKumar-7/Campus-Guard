@@ -13,6 +13,7 @@ import { Report, StudentUser, UserRole } from '../types';
 import { useApp } from '../context/AppContext';
 import { openMapsLocation } from '../native/CampusNative';
 import { StudentHeader } from './StudentChrome';
+import { AnonymousChatModal } from './AnonymousChatModal';
 import { AppButton, Card, Tag, useThemeUI } from './UI';
 
 type HistoryCategory = 'all' | 'inprogress' | 'solved' | 'report' | 'sos' | 'ride' | 'smartlib';
@@ -63,6 +64,7 @@ export const ActivityHistoryView: React.FC<{
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<HistoryCategory>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [chatReportId, setChatReportId] = useState<string | null>(null);
 
   const staffName = (id: string) => data.staff.find((s) => s.id === id)?.n || id;
 
@@ -403,9 +405,19 @@ export const ActivityHistoryView: React.FC<{
                           <Text style={styles.timelineHeading}>Messages ({r.chat.length})</Text>
                           {r.chat.slice(-4).map((msg, mi) => (
                             <Text key={mi} style={styles.metaLine}>
-                              <Text style={{ fontFamily: FONTS.sansBold }}>{msg.f}:</Text> {msg.t}
+                              <Text style={{ fontFamily: FONTS.sansBold }}>{msg.senderName || msg.f}:</Text> {msg.t}
                             </Text>
                           ))}
+                          {r.anon && viewerRole !== 'admin' ? (
+                            <View style={{ alignSelf: 'flex-start', marginTop: 6 }}>
+                              <AppButton
+                                title="💬 Open Saved Chat (Read-Only)"
+                                small
+                                variant="ghost"
+                                onPress={() => setChatReportId(r.id)}
+                              />
+                            </View>
+                          ) : null}
                         </View>
                       ) : null}
                     </View>
@@ -416,6 +428,16 @@ export const ActivityHistoryView: React.FC<{
           </View>
         ))
       )}
+
+      {viewerRole !== 'admin' ? (
+        <AnonymousChatModal
+          visible={Boolean(chatReportId)}
+          report={(data.reports || []).find((x) => x.id === chatReportId) || null}
+          viewerRole={viewerRole === 'coordinator' ? 'coordinator' : 'student'}
+          readOnly
+          onClose={() => setChatReportId(null)}
+        />
+      ) : null}
     </View>
   );
 };

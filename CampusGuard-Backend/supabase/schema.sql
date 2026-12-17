@@ -1,13 +1,18 @@
 -- CampusGuard Supabase PostgreSQL Schema & 2-College Isolated Seed
 -- Project Ref: gxlhfghtlguqaqmscnxg
 
+CREATE EXTENSION IF NOT EXISTS vector;
+
 CREATE TABLE IF NOT EXISTS public.colleges (
   code TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   city TEXT NOT NULL DEFAULT '',
   enabled BOOLEAN NOT NULL DEFAULT true,
   services_json JSONB NOT NULL DEFAULT '{"student":true,"coordinator":true,"admin":true}'::jsonb,
-  admin_hash TEXT NOT NULL
+  admin_hash TEXT NOT NULL,
+  geofence_polygon JSONB NOT NULL DEFAULT '[]'::jsonb,
+  block_coords_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  wifi_bssids_json JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 
 CREATE TABLE IF NOT EXISTS public.students (
@@ -97,6 +102,11 @@ CREATE TABLE IF NOT EXISTS public.reports (
   lang TEXT NOT NULL,
   rate INTEGER,
   media_meta_json JSONB,
+  media_phash TEXT NOT NULL DEFAULT '',
+  audio_data TEXT,
+  audio_meta_json JSONB,
+  description_analysis_json JSONB,
+  forensics_json JSONB,
   cluster_count INTEGER NOT NULL DEFAULT 1,
   ai_verify_json JSONB,
   broadcast_status TEXT NOT NULL DEFAULT 'NONE',
@@ -258,6 +268,18 @@ CREATE TABLE IF NOT EXISTS public.admin_delegations (
   created_at BIGINT NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS public.campus_zone_embeddings (
+  id TEXT PRIMARY KEY,
+  college_code TEXT NOT NULL REFERENCES public.colleges(code) ON DELETE CASCADE,
+  zone_name TEXT NOT NULL,
+  image_url TEXT,
+  embedding vector(512),
+  created_at BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS campus_zone_embeddings_college_idx ON public.campus_zone_embeddings (college_code, zone_name);
+CREATE INDEX IF NOT EXISTS reports_media_phash_idx ON public.reports (college_code, media_phash);
+
 ALTER TABLE public.colleges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.otp_codes ENABLE ROW LEVEL SECURITY;
@@ -275,6 +297,7 @@ ALTER TABLE public.ride_pools ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.question_papers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.emergency_broadcasts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_delegations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.campus_zone_embeddings ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;

@@ -428,6 +428,30 @@ async function run() {
     await request(port, 'POST', `/api/admin/staff/${coordStaffId}/leave`, { leaveApproved: false, onLeave: false }, gfitAdminToken);
     await request(port, 'POST', '/api/admin/delegation', { active: false }, gfitAdminToken);
 
+    // 13. WhatsApp-style Anonymous Group Chat (anon only, disabled when Resolved) + Admin Knowledge AI + Anti-Fake Phash/MockGPS
+    const nonAnonChatForbidden = await request(port, 'POST', `/api/reports/${skipAbsentRep.data.report.id}/chat`, { text: 'Hello' }, student2Token);
+    assert.strictEqual(nonAnonChatForbidden.status, 403);
+
+    const anonChatSend = await request(port, 'POST', `/api/reports/${repReq.data.report.id}/chat`, { text: 'Please check near the East gate.' }, studentToken);
+    assert.strictEqual(anonChatSend.status, 200);
+    assert.strictEqual(anonChatSend.data.report.chat[0].f, 'Anonymous');
+
+    const womenCoord = await request(port, 'POST', '/api/auth/coordinator/login', { collegeCode: 'GFIT', cid: 'GF-C3', password: '1234' });
+    assert.strictEqual(womenCoord.status, 200);
+    const coordChatSend = await request(port, 'POST', `/api/reports/${repReq.data.report.id}/chat`, { text: 'Patrol team reached East gate.' }, womenCoord.data.token);
+    assert.strictEqual(coordChatSend.status, 200);
+    assert.strictEqual(coordChatSend.data.report.chat[1].senderRole, 'coordinator');
+
+    // Resolve report -> chat must be disabled (403)
+    await request(port, 'POST', `/api/reports/${repReq.data.report.id}/update`, { text: 'Light repaired and area secured.', resolve: true }, gfitAdminToken);
+    const closedChatForbidden = await request(port, 'POST', `/api/reports/${repReq.data.report.id}/chat`, { text: 'One more thing' }, studentToken);
+    assert.strictEqual(closedChatForbidden.status, 403);
+
+    // Admin AI knowledge query ($0 local knowledge guide)
+    const aiKnowledge = await request(port, 'POST', '/api/admin/ai-chat', { query: 'How does coordinator leave verification work?' }, gfitAdminToken);
+    assert.strictEqual(aiKnowledge.status, 200);
+    assert.ok(aiKnowledge.data.answer.includes('Leave'));
+
     console.log('All CampusGuard Backend API tests passed!');
   } finally {
     server.close();

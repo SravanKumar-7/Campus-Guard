@@ -2,8 +2,8 @@ import { AiVerificationResult, MediaMeta, PriorityLevel, Report, Wing } from '..
 
 export const COLLEGE_NAME = 'Greenfield Institute of Technology';
 export const DEFAULT_COLLEGE_CODE = 'GFIT';
-export const APP_VERSION_CODE = 6;
-export const APP_VERSION_NAME = '1.0.5';
+export const APP_VERSION_CODE = 7;
+export const APP_VERSION_NAME = '1.0.6';
 
 export const CAMPUSES: Record<string, string[]> = {
   'Main Campus': ['Block C', 'Library', 'Canteen', 'Main gate'],
@@ -95,9 +95,11 @@ export function verifyEvidenceAuthenticity(params: {
   text: string;
   photo: string | null;
   mediaMeta?: MediaMeta | null;
+  audioData?: string | null;
+  audioMeta?: any;
   clusterCount?: number;
 }): AiVerificationResult {
-  const { type, text, photo, mediaMeta, clusterCount = 1 } = params;
+  const { type, text, photo, audioData, mediaMeta, audioMeta, clusterCount = 1 } = params;
   const combined = `${type || ''} ${text || ''}`.toLowerCase();
   const isCriticalEmergency =
     /fire|smoke|blast|explosion|spark|short circuit|collapse|assault|weapon|unconscious|faint|bleed|emergency|accident|అగ్ని|మంట|आग/.test(
@@ -110,29 +112,52 @@ export function verifyEvidenceAuthenticity(params: {
   const width = Number(mediaMeta?.width || 0);
   const height = Number(mediaMeta?.height || 0);
   const isVideo = Boolean(mediaMeta?.isVideo || mimeType.startsWith('video/'));
+  const hasAudio = Boolean(audioData || audioMeta?.uri || audioMeta?.durationMs);
+  const isGallery = String(mediaMeta?.captureSource || '').toUpperCase() === 'GALLERY';
+  const isMockGps = Boolean(mediaMeta?.location?.isMock || audioMeta?.location?.isMock);
+  const mlLabels = Array.isArray(mediaMeta?.mlLabels) ? mediaMeta.mlLabels : [];
+  const screenReplayHint = mlLabels.some(
+    (l: any) => /monitor|screen|television|display|laptop|computer|screenshot/i.test(String(l.label || '')) && Number(l.confidence || 0) >= 0.55
+  );
 
   const hasAiGenSignature =
     /midjourney|dall-e|dalle|stable.?diffusion|sdxl|flux|firefly|sora|runway|ai.?gen|synthetic|c2pa|comfyui|leonardo|fake/.test(
       fileName
     );
-  const hasMedia = Boolean(photo || mediaMeta?.uri || isVideo);
+  const hasMedia = Boolean(photo || mediaMeta?.uri || isVideo || hasAudio);
 
-  if (hasMedia && (hasAiGenSignature || (fileSize > 0 && fileSize < 1200))) {
+  if (hasMedia && (hasAiGenSignature || isMockGps || screenReplayHint || (Boolean(photo || mediaMeta?.uri) && fileSize > 0 && fileSize < 1200))) {
     return {
       status: 'SUSPECTED_AI_FAKE',
       confidence: 89,
       isReal: false,
       isCriticalEmergency,
       autoBroadcast: false,
-      mediaType: isVideo ? 'Video' : 'Photo',
-      reason:
-        'AI Forensics detected synthetic/AI-generated signature or invalid media metadata. Held for Admin verification.',
+      mediaType: hasAudio && !photo ? 'Audio' : isVideo ? 'Video' : 'Photo',
+      reason: isMockGps
+        ? 'Mock GPS spoofing detected on device. Held for Admin verification.'
+        : screenReplayHint
+          ? 'On-device ML Kit detected screen/monitor replay. Held for Admin verification.'
+          : 'AI Forensics detected synthetic/AI-generated signature or invalid media metadata. Held for Admin verification.',
+    };
+  }
+
+  if (hasMedia && isGallery) {
+    return {
+      status: 'PENDING_EVIDENCE',
+      confidence: 55,
+      isReal: false,
+      isCriticalEmergency,
+      autoBroadcast: false,
+      mediaType: isVideo ? 'Video (Gallery)' : 'Photo (Gallery)',
+      reason: 'UNVERIFIED_GALLERY: Gallery uploads are held for Admin review. Use Live Camera/Audio for instant verification.',
     };
   }
 
   if (hasMedia) {
-    const conf = Math.min(99, (width >= 300 && height >= 300 ? 91 : 86) + Math.min(clusterCount - 1, 3) * 3);
-    const mediaLabel = isVideo ? 'Video' : 'Photo';
+    const bssidsCount = Array.isArray(mediaMeta?.nearbyBssids) ? mediaMeta.nearbyBssids.length : 0;
+    const conf = Math.min(99, (width >= 300 && height >= 300 ? 91 : 87) + Math.min(clusterCount - 1, 3) * 3 + (bssidsCount > 0 ? 2 : 0));
+    const mediaLabel = hasAudio && !photo ? 'Live Audio' : isVideo ? 'Live Video' : 'Live Photo';
     return {
       status: 'VERIFIED_REAL',
       confidence: conf,
@@ -140,9 +165,11 @@ export function verifyEvidenceAuthenticity(params: {
       isCriticalEmergency,
       autoBroadcast: isCriticalEmergency,
       mediaType: mediaLabel,
-      reason: `Authentic ${mediaLabel.toLowerCase()} capture verified (${width || 720}×${height || 720}px, no AI-generated artifacts)${
-        clusterCount > 1 ? ` · Corroborated by ${clusterCount} student reports` : ''
-      }.`,
+      reason: `Layer-1 verified ${mediaLabel.toLowerCase()} (${width || 720}×${height || 720}px${
+        mediaMeta?.hasCameraExif ? ', EXIF camera' : ''
+      }${mediaMeta?.mediaPhash ? `, pHash ${mediaMeta.mediaPhash.slice(0, 8)}` : ''}${
+        bssidsCount > 0 ? `, ${bssidsCount} Wi-Fi BSSIDs` : ''
+      })${clusterCount > 1 ? ` · Corroborated by ${clusterCount} reports` : ''}.`,
     };
   }
 

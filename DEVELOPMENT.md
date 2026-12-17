@@ -4,6 +4,27 @@ This document records every change made to the **CampusGuard** platform (`Campus
 
 ---
 
+## v1.0.6 (Signed Release APK) — WhatsApp-Style Anonymous Group Chat, 5-Layer Media/Audio/Place Anti-Fake & Knowledge Admin AI
+**Date:** 2026-12-16  
+**APK Version:** `versionCode 7` · `versionName "1.0.6"` · File: `CampusGuard-v1.0.6.apk`  
+**Upgrade Mode:** Direct in-place update over `v1.0.3` / `v1.0.4` / `v1.0.5` (same `applicationId edu.vits.campusguard` & release signing key — no uninstall required; `MainApplication.kt` auto-clears older OTA bundles cleanly).  
+**Live OTA History:** Builds cleanly on top of Cloud OTA #6 (`ota_version_code 6`).  
+
+### What Changed
+- **WhatsApp-Style Anonymous Group Chat (`AnonymousChatModal.tsx`, `MyReportsScreen.tsx`, `CoordinatorDashboardScreen.tsx`, `ActivityHistoryView.tsx`, `index.ts`, `reports.js`):**
+  - Removed E2EE; kept chat enabled strictly on **anonymous reports (`r.anon`)** between the Student (**`"Anonymous"`**) and **all assigned Coordinator(s)** (forming a 3-member group when 2 coordinators are assigned).
+  - Replaced inline chat rows with a **`💬 Chat`** button opening a full WhatsApp-style group chat screen (`#075E54` header, `#ECE5DD` wallpaper, message bubbles, sender name labels, timestamps, `✓✓` checkmarks, 3.5s live sync, and WhatsApp-style group notifications).
+  - Automatically disables sending messages (`403`) when the report is marked **Resolved** while keeping the full chat transcript saved view-only in **Full History**.
+- **5-Layer Image, Video, Audio, Description & Place Verification (Layers 1, 2 & 3):**
+  - **Layer 1 (`CampusNativeModule.kt`, `CampusNative.ts`, `AndroidManifest.xml`, `build.gradle`, `ReportFormAndConfirmationScreen.tsx`):** Added native **Live Audio Recorder** (`MediaRecorder` + mic RMS/silence check + accelerometer motion variance), **64-bit Perceptual `dHash`**, **EXIF camera extraction** (`androidx.exifinterface`), **Google ML Kit On-Device Image Labeling** (`com.google.mlkit:image-labeling:17.0.9`), **Anti-Mock-GPS check**, **Wi-Fi BSSID scan**, and **`UNVERIFIED_GALLERY`** tagging.
+  - **Supabase (`colleges`, `reports`, `campus_zone_embeddings` with `pgvector 0.8.2`):** Added campus geofence polygon, block coordinate bounds, Wi-Fi BSSID registry, duplicate `media_phash` index, audio payload/meta, description coherence analysis, and 5-layer forensics JSON.
+  - **Layer 2 (`CampusGuard-ML-Service/` Python FastAPI):** Created standalone FastAPI service (`/verify-image`, `/verify-video`, `/verify-audio`, `/verify-report`, `/embed-zone`) with `dHash`, FFT Moire screen-replay detector, JPEG ELA, OpenCV video keyframe temporal check, audio silence-floor anti-spoof, plus optional Hugging Face `umm-maybe/AI-image-detector`, `AASIST/Wav2Vec2`, and CLIP `pgvector` campus zone similarity.
+  - **Layer 3 Hook (`campusguard-api`):** Optional borderline (`40–75%`) critical emergency tie-breaker hook (`TIEBREAKER_API_URL`) while auto-verifying clear live captures (`0–25%` risk) and holding `>75%` or duplicate `pHash` / Mock-GPS for Admin.
+- **Zero-Cost Knowledge-Powered Admin AI Assistant (`adminKnowledge.js`, `index.ts`, `AppContext.tsx`):**
+  - Embedded structured `APP_KNOWLEDGE_BASE` answering feature/workflow questions (*WhatsApp chat, 5-layer media forensics, leave verification, 1-day Temp Admin, Offline Outbox, SOS, SmartLib, Carpool, Spam guard, OTA*) alongside live database analytics at **\$0 external LLM cost**.
+
+---
+
 ## v1.0.5-ota5 (Live Cloud OTA #5) — Offline Report Auto-Sync & Delete, 1-Day Admin Impersonate Delegation & Verified Coordinator Leave
 **Date:** 2026-12-10  
 **OTA Version:** `ota_version_code 5` (`min_binary_version 4`, `max_binary_version 6`)  

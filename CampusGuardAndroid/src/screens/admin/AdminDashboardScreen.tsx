@@ -601,7 +601,14 @@ export const AdminDashboardScreen: React.FC<{ onExitTempAdmin?: () => void }> = 
     );
   };
 
-  const prompts = ['High priority summary', 'Which block has most reports?', 'Pending SOS & escalations', 'Resolution rate'];
+  const prompts = [
+    'High priority summary',
+    'How does anonymous chat work?',
+    'How does 5-layer media verification work?',
+    'How does leave verification work?',
+    'Which block has most reports?',
+    'Coordinator leave status',
+  ];
 
   const effectivePane = navItems.some((i) => i.key === adminPane) ? adminPane : navItems[0]?.key || 'overview';
   const activePaneObj = navItems.find((i) => i.key === effectivePane) || navItems[0] || allNavItems[0];

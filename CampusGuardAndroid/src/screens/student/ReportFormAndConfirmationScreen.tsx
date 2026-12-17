@@ -10,9 +10,15 @@ import {
   triageIssue,
   verifyEvidenceAuthenticity,
 } from '../../constants/campusData';
-import { MediaMeta } from '../../types';
+import { AudioMeta, MediaMeta } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { dialNumber, openWhatsApp, pickMediaEvidence } from '../../native/CampusNative';
+import {
+  dialNumber,
+  openWhatsApp,
+  pickMediaEvidence,
+  startLiveAudioCaptureNative,
+  stopLiveAudioCaptureNative,
+} from '../../native/CampusNative';
 import { AppButton, Card, SwitchRow, Tag, useThemeUI } from '../../components/UI';
 
 export const ReportFormScreen: React.FC = () => {
@@ -34,26 +40,47 @@ export const ReportFormScreen: React.FC = () => {
   const [text, setText] = useState<string>('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [mediaMeta, setMediaMeta] = useState<MediaMeta | null>(null);
+  const [audioData, setAudioData] = useState<string | null>(null);
+  const [audioMeta, setAudioMeta] = useState<AudioMeta | null>(null);
+  const [recordingAudio, setRecordingAudio] = useState(false);
   const [anon, setAnon] = useState<boolean>(anonDefault);
   const [submitting, setSubmitting] = useState(false);
 
   const pct = 33 + (issueType ? 33 : 0) + (text.trim().length >= 10 ? 34 : 0);
   const ai = text.trim().length >= 10 ? triageIssue(selectedMod, issueType, text) : null;
-  const aiMediaCheck = photo
-    ? verifyEvidenceAuthenticity({
-        type: issueType,
-        text,
-        photo,
-        mediaMeta,
-        clusterCount: 1,
-      })
-    : null;
+  const aiMediaCheck =
+    photo || audioData
+      ? verifyEvidenceAuthenticity({
+          type: issueType,
+          text,
+          photo,
+          audioData,
+          mediaMeta,
+          audioMeta,
+          clusterCount: 1,
+        })
+      : null;
 
   const handleAttachMedia = async (source: 'camera' | 'gallery', kind: 'photo' | 'video') => {
     const picked = await pickMediaEvidence(source, kind);
     if (picked) {
       setPhoto(picked.uri);
       setMediaMeta(picked.meta);
+    }
+  };
+
+  const handleToggleAudio = async () => {
+    if (!recordingAudio) {
+      const started = await startLiveAudioCaptureNative();
+      if (started) setRecordingAudio(true);
+    } else {
+      const res = await stopLiveAudioCaptureNative();
+      setRecordingAudio(false);
+      if (res) {
+        setAudioData(res.dataUrl);
+        setAudioMeta(res.meta);
+        showToast(`Live audio recorded (${Math.max(1, Math.round((res.meta.durationMs || 1000) / 1000))}s)`);
+      }
     }
   };
 
@@ -69,6 +96,8 @@ export const ReportFormScreen: React.FC = () => {
       anon: selectedMod === 'women' ? anon : false,
       photo,
       mediaMeta,
+      audioData,
+      audioMeta,
     });
     setSubmitting(false);
   };
@@ -182,31 +211,45 @@ export const ReportFormScreen: React.FC = () => {
       </View>
 
       <View style={styles.dropBox}>
-        {photo ? (
+        {photo || audioData ? (
           <>
-            {mediaMeta?.isVideo ? (
-              <View style={{ alignItems: 'center', paddingVertical: 14, gap: 4 }}>
-                <Text style={{ fontSize: 32 }}>🎥</Text>
-                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
-                  Video Evidence Attached
+            {photo ? (
+              mediaMeta?.isVideo ? (
+                <View style={{ alignItems: 'center', paddingVertical: 14, gap: 4 }}>
+                  <Text style={{ fontSize: 32 }}>🎥</Text>
+                  <Text style={{ fontFamily: FONTS.sansBold, fontSize: 13.5, color: COLORS.ink }}>
+                    Video Evidence Attached ({mediaMeta.captureSource || 'Camera'})
+                  </Text>
+                  <Text style={styles.muted}>
+                    {mediaMeta.fileName || 'video.mp4'}
+                    {mediaMeta.duration ? ` · ${Math.round(mediaMeta.duration)}s` : ''}
+                  </Text>
+                </View>
+              ) : (
+                <Image source={{ uri: photo }} style={styles.previewImg} resizeMode="cover" />
+              )
+            ) : null}
+
+            {audioData && audioMeta ? (
+              <View style={{ marginTop: photo ? 8 : 0, padding: 10, borderRadius: 10, backgroundColor: '#f1f5f9', width: '100%' }}>
+                <Text style={{ fontFamily: FONTS.sansBold, fontSize: 12.5, color: COLORS.ink }}>
+                  🎙️ Live Mic Audio Attached ({Math.max(1, Math.round((audioMeta.durationMs || 1000) / 1000))}s)
                 </Text>
                 <Text style={styles.muted}>
-                  {mediaMeta.fileName || 'video.mp4'}
-                  {mediaMeta.duration ? ` · ${Math.round(mediaMeta.duration)}s` : ''}
+                  {audioMeta.ambientNoiseDetected !== false ? '✓ Natural ambient room noise' : '⚠️ Flat silence'} · Motion variance {Number(audioMeta.motionVariance || 0).toFixed(2)}
                 </Text>
               </View>
-            ) : (
-              <Image source={{ uri: photo }} style={styles.previewImg} resizeMode="cover" />
-            )}
+            ) : null}
+
             {aiMediaCheck ? (
               <View style={{ marginTop: 8, alignItems: 'center', gap: 4 }}>
                 <Tag
                   label={
                     aiMediaCheck.status === 'VERIFIED_REAL'
-                      ? `🤖 AI Evidence Check: Real (${aiMediaCheck.confidence}%)`
+                      ? `🛡️ Verified Live Evidence (${aiMediaCheck.confidence}%)`
                       : aiMediaCheck.status === 'SUSPECTED_AI_FAKE'
-                        ? `⚠️ AI Flagged Synthetic/Edited (${aiMediaCheck.confidence}%)`
-                        : '⏳ Pending Verification'
+                        ? `⚠️ AI/Spoof Flagged (${aiMediaCheck.confidence}%)`
+                        : '⏳ Held for Admin Review (Gallery/Check)'
                   }
                   tone={
                     aiMediaCheck.status === 'VERIFIED_REAL'
@@ -217,30 +260,49 @@ export const ReportFormScreen: React.FC = () => {
                   }
                 />
                 <Text style={[styles.muted, { fontSize: 11.5, textAlign: 'center' }]}>{aiMediaCheck.reason}</Text>
+                {mediaMeta?.mlLabels?.length ? (
+                  <Text style={[styles.muted, { fontSize: 11, textAlign: 'center' }]}>
+                    On-device ML Kit: {mediaMeta.mlLabels.slice(0, 4).map((l) => `${l.label} (${Math.round(l.confidence * 100)}%)`).join(', ')}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
+
             <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
-              <AppButton title="📷 Camera" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
-              <AppButton title="🎥 Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
+              <AppButton title="📷 Live Photo" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
+              <AppButton title="🎥 Live Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
               <AppButton
-                title="Remove"
+                title={recordingAudio ? '⏹ Stop Mic' : '🎙️ Live Audio'}
+                small
+                variant={recordingAudio ? 'red' : 'ghost'}
+                onPress={handleToggleAudio}
+              />
+              <AppButton
+                title="Remove All"
                 small
                 variant="ghost"
                 onPress={() => {
                   setPhoto(null);
                   setMediaMeta(null);
+                  setAudioData(null);
+                  setAudioMeta(null);
                 }}
               />
             </View>
           </>
         ) : (
           <View style={{ alignItems: 'center', gap: 8 }}>
-            <Text style={styles.muted}>📷🎥 Add Photo or Video Evidence (AI-verified for emergencies)</Text>
+            <Text style={styles.muted}>📷🎥🎙️ Add Live Camera, Video, or Mic Audio (5-Layer Verified)</Text>
             <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-              <AppButton title="Take Photo" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
-              <AppButton title="Record Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
-              <AppButton title="Gallery Photo" small variant="ghost" onPress={() => handleAttachMedia('gallery', 'photo')} />
-              <AppButton title="Gallery Video" small variant="ghost" onPress={() => handleAttachMedia('gallery', 'video')} />
+              <AppButton title="📷 Live Photo" small variant="ghost" onPress={() => handleAttachMedia('camera', 'photo')} />
+              <AppButton title="🎥 Live Video" small variant="ghost" onPress={() => handleAttachMedia('camera', 'video')} />
+              <AppButton
+                title={recordingAudio ? '⏹ Stop & Attach Audio' : '🎙️ Live Audio'}
+                small
+                variant={recordingAudio ? 'red' : 'ghost'}
+                onPress={handleToggleAudio}
+              />
+              <AppButton title="Gallery (Unverified)" small variant="ghost" onPress={() => handleAttachMedia('gallery', 'photo')} />
             </View>
           </View>
         )}

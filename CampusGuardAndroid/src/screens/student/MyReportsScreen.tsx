@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext';
 import { dialNumber } from '../../native/CampusNative';
 import { AppButton, Avatar, Card, Tag, useThemeUI } from '../../components/UI';
 import { StudentHeader } from '../../components/StudentChrome';
+import { AnonymousChatModal } from '../../components/AnonymousChatModal';
 import { ReportConfirmationView } from './ReportFormAndConfirmationScreen';
 
 export const MyReportsScreen: React.FC<{
@@ -28,6 +29,7 @@ export const MyReportsScreen: React.FC<{
   } = useApp();
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [chatReportId, setChatReportId] = useState<string | null>(null);
   const { colors } = useThemeUI();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
@@ -202,35 +204,19 @@ export const MyReportsScreen: React.FC<{
                 <Text style={styles.tlLabel}>Resolved</Text>
               </View>
 
-              {(r.chat || []).length > 0 ? (
-                <View style={styles.chatWrap}>
-                  {r.chat.map((c, ci) => (
-                    <View key={ci} style={{ marginVertical: 3, alignItems: c.f === 'You' ? 'flex-end' : 'flex-start' }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Tag label={c.f} />
-                        <Text style={{ fontFamily: FONTS.sans, fontSize: 13, color: COLORS.ink }}>{c.t}</Text>
-                      </View>
-                    </View>
-                  ))}
-                  <View style={styles.replyRow}>
-                    <TextInput
-                      style={styles.replyInput}
-                      value={replyDrafts[r.id] || ''}
-                      onChangeText={(val) => setReplyDrafts((p) => ({ ...p, [r.id]: val }))}
-                      placeholder="Reply to coordinator"
-                      placeholderTextColor="#9ca3af"
-                    />
-                    <AppButton
-                      title="Send"
-                      small
-                      onPress={async () => {
-                        const msg = (replyDrafts[r.id] || '').trim();
-                        if (!msg) return;
-                        await sendReportChat(r.id, msg);
-                        setReplyDrafts((p) => ({ ...p, [r.id]: '' }));
-                      }}
-                    />
-                  </View>
+              {r.anon ? (
+                <View style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={styles.muted}>
+                    {r.status === 'Resolved'
+                      ? `💬 Anonymous chat closed (${(r.chat || []).length} msgs)`
+                      : `💬 Anonymous group chat${team.length > 1 ? ` (${team.length + 1} members)` : ''}${(r.chat || []).length ? ` · ${(r.chat || []).length} msgs` : ''}`}
+                  </Text>
+                  <AppButton
+                    title={r.status === 'Resolved' ? '💬 View Chat' : (r.chat || []).length ? `💬 Chat (${(r.chat || []).length})` : '💬 Chat'}
+                    small
+                    variant={r.status === 'Resolved' ? 'ghost' : 'ok'}
+                    onPress={() => setChatReportId(r.id)}
+                  />
                 </View>
               ) : null}
 
@@ -250,6 +236,13 @@ export const MyReportsScreen: React.FC<{
           );
         })
       )}
+
+      <AnonymousChatModal
+        visible={Boolean(chatReportId)}
+        report={myReports.find((x) => x.id === chatReportId) || null}
+        viewerRole="student"
+        onClose={() => setChatReportId(null)}
+      />
     </View>
   );
 };

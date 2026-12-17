@@ -16,6 +16,7 @@ import { AppButton, Avatar, Card, SectionLabel, Tag, useAutoScrollFocusedInput, 
 import { NotificationsModal } from '../../components/StudentChrome';
 import { SmartLibManagerPanel } from '../../components/SmartLibManagerPanel';
 import { ActivityHistoryView } from '../../components/ActivityHistoryView';
+import { AnonymousChatModal } from '../../components/AnonymousChatModal';
 import { SettingsContentPanel } from '../../components/SettingsScreen';
 import { AdminDashboardScreen } from './AdminDashboardScreen';
 
@@ -66,6 +67,7 @@ export const CoordinatorDashboardScreen: React.FC = () => {
   const [kfilter, setKfilter] = useState<'all' | 'open' | 'high' | 'review' | 'esc' | 'solved'>('all');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [anonDrafts, setAnonDrafts] = useState<Record<string, string>>({});
+  const [chatReportId, setChatReportId] = useState<string | null>(null);
 
   const activeDelegation =
     data.adminDelegation &&
@@ -256,32 +258,18 @@ export const CoordinatorDashboardScreen: React.FC = () => {
         ) : null}
 
         {r.anon ? (
-          <View style={{ marginTop: 10 }}>
-            {(r.chat || []).map((c, ci) => (
-              <View key={ci} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: 3 }}>
-                <Tag label={c.f} />
-                <Text style={{ fontFamily: FONTS.sans, fontSize: 13, color: COLORS.ink, flex: 1 }}>{c.t}</Text>
-              </View>
-            ))}
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, alignItems: 'center' }}>
-              <TextInput
-                style={styles.chatInput}
-                value={anonDrafts[r.id] || ''}
-                onChangeText={(v) => setAnonDrafts((p) => ({ ...p, [r.id]: v }))}
-                placeholder="Send anonymous follow-up question to student..."
-                placeholderTextColor="#9ca3af"
-              />
-              <AppButton
-                title="Send"
-                small
-                onPress={async () => {
-                  const msg = (anonDrafts[r.id] || '').trim();
-                  if (!msg) return;
-                  await sendReportChat(r.id, msg);
-                  setAnonDrafts((p) => ({ ...p, [r.id]: '' }));
-                }}
-              />
-            </View>
+          <View style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={styles.muted}>
+              {r.status === 'Resolved'
+                ? `💬 Chat closed (${(r.chat || []).length} msgs saved)`
+                : `💬 Anonymous Group${(r.assignedIds?.length || 0) > 1 ? ` (${(r.assignedIds?.length || 1) + 1} members)` : ''}${(r.chat || []).length ? ` · ${(r.chat || []).length} msgs` : ''}`}
+            </Text>
+            <AppButton
+              title={r.status === 'Resolved' ? '💬 View Chat' : (r.chat || []).length ? `💬 Chat (${(r.chat || []).length})` : '💬 Chat'}
+              small
+              variant={r.status === 'Resolved' ? 'ghost' : 'ok'}
+              onPress={() => setChatReportId(r.id)}
+            />
           </View>
         ) : null}
       </Card>
@@ -646,6 +634,13 @@ export const CoordinatorDashboardScreen: React.FC = () => {
       </Modal>
 
       <NotificationsModal visible={notifOpen} onClose={() => setNotifOpen(false)} />
+
+      <AnonymousChatModal
+        visible={Boolean(chatReportId)}
+        report={mine.find((x) => x.id === chatReportId) || null}
+        viewerRole="coordinator"
+        onClose={() => setChatReportId(null)}
+      />
     </View>
   );
 };

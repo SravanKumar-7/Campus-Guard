@@ -3,6 +3,7 @@ const { db, autoAssignUnassigned, applyCoordinatorLeaveStatus, clearExpiredLeave
 const { CAMPUSES, LOCS, COLLEGE_NAME, campusOf, sha256 } = require('../constants');
 const { mapStaffPublic, mapWing } = require('../serializers');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { answerAdminAiQuestion } = require('../adminKnowledge');
 
 const router = express.Router();
 
@@ -242,43 +243,23 @@ router.post('/ai-chat', authenticate, requireRole('admin'), (req, res) => {
   const collegeCode = req.auth.collegeCode || 'GFIT';
   const col = db.prepare('SELECT name FROM colleges WHERE code = ?').get(collegeCode);
   const colName = col ? col.name : COLLEGE_NAME;
-  const q = String(req.body.query || '').toLowerCase();
   const R = db.prepare('SELECT * FROM reports WHERE college_code = ?').all(collegeCode);
-  const staff = Object.fromEntries(
-    db.prepare('SELECT id, n FROM staff WHERE college_code = ?').all(collegeCode).map((s) => [s.id, s.n])
-  );
-  const open = R.filter((r) => r.status !== 'Resolved');
-  const hi = open.filter((r) => r.p === 'High');
-  const resCount = R.filter((r) => r.status === 'Resolved').length;
-  const locCnt = {};
-  R.forEach((r) => {
-    locCnt[r.loc] = (locCnt[r.loc] || 0) + 1;
+  const staff = db.prepare('SELECT * FROM staff WHERE college_code = ?').all(collegeCode);
+  const sosCount = db.prepare("SELECT COUNT(*) as c FROM sos_alerts WHERE college_code = ? AND status = 'Active'").get(collegeCode).c;
+  const rideCount = db.prepare('SELECT COUNT(*) as c FROM ride_pools WHERE college_code = ?').get(collegeCode).c;
+  const paperCount = db.prepare('SELECT COUNT(*) as c FROM question_papers WHERE college_code = ?').get(collegeCode).c;
+  const delegation = db.prepare('SELECT * FROM admin_delegations WHERE college_code = ?').get(collegeCode);
+
+  const answer = answerAdminAiQuestion({
+    query: req.body.query || '',
+    collegeName: colName,
+    reports: R,
+    staff,
+    sosCount,
+    delegation,
+    rideCount,
+    paperCount,
   });
-  const topBlock = Object.entries(locCnt).sort((a, b) => b[1] - a[1])[0] || ['None', 0];
-
-  let answer = '';
-  if (/high|urgent|priority|critical/.test(q)) {
-    answer =
-      `There are currently ${hi.length} open High-Priority reports:\n` +
-      (hi.map((r) => `• ${r.id}: ${r.type} at ${r.loc} (${campusOf(r.loc)}) — assigned to ${staff[r.assigned_to] || 'Unassigned'}`).join('\n') ||
-        '• None open right now.');
-  } else if (/block|hotspot|campus|where|most/.test(q)) {
-    answer =
-      `Top reporting block is ${topBlock[0]} (${campusOf(topBlock[0])}) with ${topBlock[1]} reports.\nCampus breakdown:\n` +
-      Object.entries(CAMPUSES)
-        .map(([c, bs]) => `• ${c}: ${R.filter((r) => bs.includes(r.loc)).length} reports`)
-        .join('\n');
-  } else if (/sos|escalat/.test(q)) {
-    const act = db.prepare("SELECT COUNT(*) as c FROM sos_alerts WHERE college_code = ? AND status = 'Active'").get(collegeCode).c;
-    const escN = open.filter((r) => r.escalated).length;
-    answer = `Active SOS Alerts: ${act}.\nEscalated Open Reports: ${escN}.\nTotal Pending Reports: ${open.length}.`;
-  } else if (/resolv|rate|stat|summary|overview/.test(q)) {
-    const rate = R.length ? Math.round((resCount / R.length) * 100) : 0;
-    answer = `${colName} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
-  } else {
-    answer = `Here is the live status for ${colName}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
-  }
-
   return res.json({ answer });
 });
 

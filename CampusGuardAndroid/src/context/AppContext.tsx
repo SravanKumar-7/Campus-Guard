@@ -5,6 +5,7 @@ import {
   AdminChatMsg,
   AdminDelegation,
   AdminPane,
+  AudioMeta,
   BootstrapPayload,
   CollegeInfo,
   CoordPane,
@@ -139,6 +140,8 @@ interface AppContextValue {
     anon: boolean;
     photo: string | null;
     mediaMeta?: MediaMeta | null;
+    audioData?: string | null;
+    audioMeta?: AudioMeta | null;
   }) => Promise<Report | null>;
   // Carpool & Bikepool
   createRidePool: (payload: {
@@ -382,6 +385,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               anon: item.anon,
               photo: item.photo,
               mediaMeta: item.mediaMeta || null,
+              audioData: item.audioData || null,
+              audioMeta: item.audioMeta || null,
             },
             timeoutMs: 8000,
           });
@@ -1277,6 +1282,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       anon: boolean;
       photo: string | null;
       mediaMeta?: MediaMeta | null;
+      audioData?: string | null;
+      audioMeta?: AudioMeta | null;
     }) => {
       const stu = (data.user as StudentUser) || OFFLINE_STUDENTS[0];
       try {
@@ -1420,6 +1427,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           anon: payload.mod === 'women' ? payload.anon : false,
           photo: payload.photo,
           mediaMeta: payload.mediaMeta || null,
+          audioData: payload.audioData || null,
+          audioMeta: payload.audioMeta || null,
           createdAt: now,
         };
         try {
@@ -1444,6 +1453,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mobile: stu.mobile,
           photo: payload.photo,
           mediaMeta: payload.mediaMeta || null,
+          mediaPhash: payload.mediaMeta?.mediaPhash || '',
+          audioData: payload.audioData || null,
+          audioMeta: payload.audioMeta || null,
           clusterCount,
           aiVerification: aiVerify,
           broadcastStatus,
@@ -2181,6 +2193,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const sendReportChat = useCallback(
     async (id: string, text: string) => {
       if (!text.trim()) return;
+      const target = data.reports.find((r) => r.id === id);
+      if (target && !target.anon) {
+        showToast('Chat is enabled only for anonymous reports');
+        return;
+      }
+      if (target?.status === 'Resolved') {
+        showToast('Report is solved — chat is disabled');
+        return;
+      }
       try {
         const res = await apiRequest<{ report: Report }>(`/reports/${id}/chat`, {
           method: 'POST',
@@ -2190,18 +2211,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           reports: prev.reports.map((r) => (r.id === id ? res.report : r)),
         }));
-      } catch {
-        const label = role === 'student' ? 'You' : 'Coordinator';
+      } catch (err: any) {
+        if (err && !err.offline) {
+          showToast(err.message);
+          return;
+        }
+        const meCoord = staffId ? data.staff.find((s) => s.id === staffId) : null;
+        const senderName = role === 'student' ? 'Anonymous' : meCoord?.n || 'Coordinator';
         applyUpdate((prev) => ({
           ...prev,
           reports: prev.reports.map((r) =>
-            r.id === id ? { ...r, chat: [...(r.chat || []), { f: label, t: text.trim(), time: Date.now() }] } : r
+            r.id === id
+              ? {
+                  ...r,
+                  chat: [
+                    ...(r.chat || []),
+                    {
+                      f: senderName,
+                      senderName,
+                      senderRole: role === 'coordinator' ? 'coordinator' : 'student',
+                      senderId: role === 'student' ? 'anonymous' : staffId || 'coordinator',
+                      t: text.trim(),
+                      time: Date.now(),
+                    },
+                  ],
+                }
+              : r
           ),
         }));
       }
-      if (role !== 'student') showToast('Message sent to anonymous reporter');
+      if (role !== 'student') showToast('Message sent to anonymous group');
     },
-    [applyUpdate, role, showToast]
+    [applyUpdate, data.reports, data.staff, role, showToast, staffId]
   );
 
   const rateReport = useCallback(
@@ -2560,6 +2601,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
 
       const s = q.toLowerCase();
+      const GUIDE = [
+        { k: ['chat', 'whatsapp', 'anonymous', 'subhadra', 'group'], a: '💬 Anonymous Group Chat:\n• Enabled strictly on anonymous Subhadra Shakti reports.\n• Connects the Student ("Anonymous") and assigned Coordinator(s).\n• Disabled when Resolved, and saved read-only in Full History.' },
+        { k: ['fake', 'ai detection', 'camera', 'video', 'audio', 'exif', 'phash', 'ml kit', 'bssid', 'geofence', 'layer'], a: '🛡️ 5-Layer Evidence & Campus Verification:\n• Layer 1 (On-Device): Live Camera/Video/Audio, EXIF tags, 64-bit pHash, ML Kit labels, Mock-GPS rejection, Geofence + Wi-Fi BSSID scan.\n• Layer 2: Self-hosted Python FastAPI (CLIP, Moire FFT, AASIST/Wav2Vec2, pgvector).\n• Layer 3: Borderline critical tie-breaker only.' },
+        { k: ['leave', 'absent', 'reassign', 'urgent', 'letter'], a: '🏖️ Coordinator Leave Verification:\n• Admin verifies leave letters under Teams & Rules (auto-expires after days end). Absent coordinators are skipped and students get Urgent Reassignment.' },
+        { k: ['proxy', 'impersonate', 'temporary', 'temp admin', 'delegation'], a: '🎭 1-Day Temporary Admin Proxy:\n• Admin picks a 1-day Proxy & enabled views in Testing & Proxy. Read-only + CSV Download only.' },
+        { k: ['offline', 'outbox', 'sync'], a: '📥 Offline Outbox:\n• Queues offline reports locally, auto-uploads on reconnect, and deletes the local draft immediately.' },
+      ];
+      const matchGuide = GUIDE.find((g) => g.k.some((w) => s.includes(w)));
       const R = data.reports;
       const open = R.filter((r) => r.status !== 'Resolved');
       const hi = open.filter((r) => r.p === 'High');
@@ -2591,7 +2640,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const rate = R.length ? Math.round((resCount / R.length) * 100) : 0;
         answer = `${data.college.name || COLLEGE_NAME} Summary:\n• Total Reports: ${R.length}\n• Resolved: ${resCount} (${rate}%)\n• Pending: ${open.length}\n• High Priority Open: ${hi.length}`;
       } else {
-        answer = `Here is the live status for ${data.college.name || COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about "high priority", "hotspots", "SOS", or "resolution rate".`;
+        answer = `Here is the live status for ${data.college.name || COLLEGE_NAME}: ${R.length} total reports (${resCount} resolved, ${open.length} pending). ${topBlock[0]} has the highest activity (${topBlock[1]} reports). Ask about any feature or "high priority", "hotspots", "SOS".`;
+      }
+      if (matchGuide && /\b(how|what|explain|guide|work|works|does|feature)\b/.test(s)) {
+        answer = `${matchGuide.a}\n\n${answer}`;
       }
       setAdminChatMsgs((prev) => [...prev, { f: 'ai', t: answer }]);
     },
